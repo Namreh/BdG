@@ -69,8 +69,33 @@ def charge_expectation(state):
     )
     return -np.real(np.vdot(state, Tauz@state))
 
+def track_eigenstates(eigenstates_list, extra_lists=None, extra_weights=None):
+    '''
+    Function to reorder eigenstates based on maximum overlap between consecutive eigenstates.
 
+    Parameters:
+        eigenstates_list: List of eigenstates for each parameter value. Expects on form (number of parameter values, number of eigenstates, dimension of eigenstates)
+        extra_lists: List of additional lists to base reodering on and reorder along with the eigenstates. Each list should have the structure (number of parameter values, number of values). For example eigenvalues.
+        extra_weights: List of weights for the extra lists. The weights decide how much the extra lists are important in tracking continuity.
+    '''
+    if extra_lists is None:
+        extra_lists = []
+    if extra_weights is None:
+        extra_weights = [0.0] * len(extra_lists)
+    for i in range(1, len(eigenstates_list)):
+        overlap = np.abs(eigenstates_list[i-1].conj().T @ eigenstates_list[i]) # <psi_i-1|psi_i>
 
+        cost_matrix = -overlap
+
+        for j, extra_list in enumerate(extra_lists):
+            cost_matrix += extra_weights[j] * np.abs(extra_list[i-1][:, np.newaxis]-extra_list[i])
+
+        _, col_ind = linear_sum_assignment(cost_matrix) #Hungarian algorithm maximizes state overlap globally
+
+        #reordering the eigenstates based on the column indices from the Hungarian algorithm
+        eigenstates_list[i] = eigenstates_list[i][:, col_ind]
+        for extra_list in extra_lists:
+            extra_list[i] = extra_list[i][col_ind]
 class Hamiltonian:
     '''
     Class that implements the Hamiltonian of the system described in DOI: 10.1103/PhysRevB.106.014501.
@@ -186,7 +211,7 @@ Reproducing Fig 2 in the paper. First r=0.00 and then r=0.03.
 t = 1.0                 #Hopping amplitude
 alpha = 1e-1*t          #Spin-orbit
 alpha_prime = 1e-2*t    #Interband spin-orbit
-mu = -2.01*t            #Chemical potential Here different from printed paper to work
+mu = -2.01  #Chemical potential Here different from printed paper to work
 mu_prime = 1e-2*t       #Second band chemical potential
 r = 0.00                #Reflection coefficient of interfaces
 M = 1000                #Number of sites for left and right
@@ -217,43 +242,15 @@ for p in tqdm(phi_values, desc="Computing eigenvalues for r=0.00 over phi values
     eigenvalues_list.append(eigenvalues)
     eigenstates_list.append(eigenstates)
 
-#Tracking eigenstates, finds most overlap and orders them in a continuous manner TODO: this should be done more sophisticated way perhaps?
-for i in range(1, len(eigenstates_list)):
-    # Compute the overlap between the current and previous eigenstates
-    overlap = np.abs(np.dot(eigenstates_list[i-1].conj().T, eigenstates_list[i]))
-
-    row_ind, col_ind = linear_sum_assignment(-overlap)
-
-    eigenvalues_list[i] = eigenvalues_list[i][col_ind]
-    eigenstates_list[i] = eigenstates_list[i][:, col_ind]
 
 eigenvalues_array = np.array(eigenvalues_list) #converting to array
 eigenstates_array = np.array(eigenstates_list) #converting to array
 
-#picking out ABS states (only the positive ones below the gap)
-abs_eigenvals_pure = []
-abs_eigenstates_pure = []
-#pick out the positive states below the gap
-for i in range(eigenvalues_array.shape[1]):
-    #checking that all values are positive
-    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
-        abs_eigenvals_pure.append(eigenvalues_array[:, i])
-        abs_eigenstates_pure.append(eigenstates_array[:, :, i])
-
-#sort the eigenvals and eigenstates by size of eigenvals
-abs_eigenvals_pure = np.array(abs_eigenvals_pure)
-abs_eigenstates_pure = np.array(abs_eigenstates_pure)
-
-#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
-order_pure = np.argsort(np.mean(abs_eigenvals_pure, axis=1))
-abs_eigenvals_pure = abs_eigenvals_pure[order_pure]
-abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
-
 #finding spin expectation values
 spins_pure = []
-for states in abs_eigenstates_pure:
+for states in eigenstates_array:
     spin_at_phi = []
-    for state in states:
+    for state in states.T:
         spin = spin_expectation(state)
         spin_at_phi.append(spin)
     spins_pure.append(spin_at_phi)
@@ -261,13 +258,43 @@ spins = np.array(spins_pure)
 
 #finding charge expectation values
 charges_pure = []
-for states in abs_eigenstates_pure:
+for states in eigenstates_array:
     charges_at_phi = []
-    for state in states:
+    for state in states.T:
         charge = charge_expectation(state)
         charges_at_phi.append(charge)
     charges_pure.append(charges_at_phi)
 charges = np.array(charges_pure)
+
+#Tracking eigenstates
+track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
+
+#picking out ABS states (only the positive ones below the gap)
+abs_eigenvals_pure = []
+abs_eigenstates_pure = []
+abs_spins_pure = []
+abs_charges_pure = []
+#pick out the positive states below the gap
+for i in range(eigenvalues_array.shape[1]):
+    #checking that all values are positive
+    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
+        abs_eigenvals_pure.append(eigenvalues_array[:, i])
+        abs_eigenstates_pure.append(eigenstates_array[:, :, i])
+        abs_spins_pure.append(spins[:, i])
+        abs_charges_pure.append(charges[:, i])
+
+#sort the eigenvals and eigenstates by size of eigenvals
+abs_eigenvals_pure = np.array(abs_eigenvals_pure)
+abs_eigenstates_pure = np.array(abs_eigenstates_pure)
+abs_spins_pure = np.array(abs_spins_pure)
+abs_charges_pure = np.array(abs_charges_pure)
+
+#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
+order_pure = np.argsort(np.mean(abs_eigenvals_pure, axis=1))
+abs_eigenvals_pure = abs_eigenvals_pure[order_pure]
+abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
+abs_spins_pure = abs_spins_pure[order_pure]
+abs_charges_pure = abs_charges_pure[order_pure]
 
 #DOING THE SAME FOR r = 0.03
 r = 0.03 #reflection coefficient of interfaces
@@ -292,42 +319,14 @@ for p in tqdm(phi_values, desc="Computing eigenvalues for r=0.03 over phi values
     eigenvalues_list.append(eigenvalues)
     eigenstates_list.append(eigenstates)
 
-#Tracking eigenstates, finds most overlap and orders them in a continuous manner TODO: this should be done more sophisticated way perhaps?
-for i in range(1, len(eigenstates_list)):
-    # Compute the overlap between the current and previous eigenstates
-    overlap = np.abs(np.dot(eigenstates_list[i-1].conj().T, eigenstates_list[i]))
-
-    row_ind, col_ind = linear_sum_assignment(-overlap)
-
-    eigenvalues_list[i] = eigenvalues_list[i][col_ind]
-    eigenstates_list[i] = eigenstates_list[i][:, col_ind]
-
 eigenvalues_array = np.array(eigenvalues_list) #converting to array
 eigenstates_array = np.array(eigenstates_list) #converting to array
 
-#picking out ABS states (only the positive ones below the gap)
-abs_eigenvals_impure = []
-abs_eigenstates_impure = []
-#pick out the positive states below the gap
-for i in range(eigenvalues_array.shape[1]):
-    #checking that all values are positive
-    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
-        abs_eigenvals_impure.append(eigenvalues_array[:, i])
-        abs_eigenstates_impure.append(eigenstates_array[:, :, i])
-
-abs_eigenvals_impure = np.array(abs_eigenvals_impure)
-abs_eigenstates_impure = np.array(abs_eigenstates_impure)
-
-#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
-order_impure = np.argsort(np.mean(abs_eigenvals_impure, axis=1))
-abs_eigenvals_impure = abs_eigenvals_impure[order_impure]
-abs_eigenstates_impure = abs_eigenstates_impure[order_impure]
-
 #finding spin expectation values
 spins_impure = []
-for states in abs_eigenstates_impure:
+for states in eigenstates_array:
     spin_at_phi = []
-    for state in states:
+    for state in states.T:
         spin = spin_expectation(state)
         spin_at_phi.append(spin)
     spins_impure.append(spin_at_phi)
@@ -335,16 +334,45 @@ spins = np.array(spins_impure)
 
 #finding charge expectation values
 charges_impure = []
-for states in abs_eigenstates_impure:
+for states in eigenstates_array:
     charges_at_phi = []
-    for state in states:
+    for state in states.T:
         charge = charge_expectation(state)
         charges_at_phi.append(charge)
     charges_impure.append(charges_at_phi)
 charges = np.array(charges_impure)
 
-print("Number of ABS states for r=0.00:", len(abs_eigenvals_impure))
-print("Number of ABS states for r=0.03:", len(abs_eigenvals_pure))
+#Tracking eigenstates
+track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
+
+#picking out ABS states (only the positive ones below the gap)
+abs_eigenvals_impure = []
+abs_eigenstates_impure = []
+abs_spins_impure = []
+abs_charges_impure = []
+#pick out the positive states below the gap
+for i in range(eigenvalues_array.shape[1]):
+    #checking that all values are positive
+    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
+        abs_eigenvals_impure.append(eigenvalues_array[:, i])
+        abs_eigenstates_impure.append(eigenstates_array[:, :, i])
+        abs_spins_impure.append(spins[:, i])
+        abs_charges_impure.append(charges[:, i])
+
+abs_eigenvals_impure = np.array(abs_eigenvals_impure)
+abs_eigenstates_impure = np.array(abs_eigenstates_impure)
+abs_spins_impure = np.array(abs_spins_impure)
+abs_charges_impure = np.array(abs_charges_impure)
+
+#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
+order_impure = np.argsort(np.mean(abs_eigenvals_impure, axis=1))
+abs_eigenvals_impure = abs_eigenvals_impure[order_impure]
+abs_eigenstates_impure = abs_eigenstates_impure[order_impure]
+abs_spins_impure = abs_spins_impure[order_impure]
+abs_charges_impure = abs_charges_impure[order_impure]
+
+print("Number of ABS states for r=0.00:", len(abs_eigenvals_pure))
+print("Number of ABS states for r=0.03:", len(abs_eigenvals_impure))
 print("Finished computing eigenvalues and expectation values for both r=0.00 and r=0.03.")
 #%%
 #Plotting the eigenvalues as a function of phi, reproducing fig 2 in the paper
@@ -362,10 +390,10 @@ plt.show()
 
 # Plotting the spin in z
 plt.figure(figsize=(10, 6))
-for i in range(len(spins_pure)-2):
-    plt.plot(phi_values, spins_pure[i], linestyle='--', color=colors[i])
-for i in range(len(spins_impure)-2):
-    plt.plot(phi_values, spins_impure[i], linestyle='-', color=colors[i])
+for i in range(len(abs_spins_pure)-2):
+    plt.plot(phi_values, abs_spins_pure[i], linestyle='--', color=colors[i])
+for i in range(len(abs_spins_impure)-2):
+    plt.plot(phi_values, abs_spins_impure[i], linestyle='-', color=colors[i])
 plt.xlabel(r'$\phi$')
 plt.ylabel(r'$S_z$')
 plt.grid()
@@ -373,16 +401,227 @@ plt.show()
 
 #Plotting the charge over phi
 plt.figure(figsize=(10, 6))
-for i in range(len(charges_pure)-2):
-    plt.plot(phi_values, charges_pure[i], linestyle='--', color=colors[i])
-for i in range(len(charges_impure)-2):
-    plt.plot(phi_values, charges_impure[i], linestyle='-', color=colors[i])
+for i in range(len(abs_charges_pure)-2):
+    plt.plot(phi_values, abs_charges_pure[i], linestyle='--', color=colors[i])
+for i in range(len(abs_charges_impure)-2):
+    plt.plot(phi_values, abs_charges_impure[i], linestyle='-', color=colors[i])
 plt.xlabel(r'$\phi$')
 plt.ylabel(r'$Q$')
 plt.grid()
 plt.show()
 
+#%%
+'''
+Variation of mu to reproduce fig 3 in the paper with phi=0.
+'''
+t = 1.0                 #Hopping amplitude
+alpha = 1e-1*t          #Spin-orbit
+alpha_prime = 1e-2*t    #Interband spin-orbit
+mu_prime = 1e-2*t       #Second band chemical potential
+r = 0.00                #Reflection coefficient of interfaces
+M = 1000                #Number of sites for left and right
+L = 300                 #Number of sites for the link
+N = 2*M + L             #Total number of sites
+Delta = 2e-3*t          #Pairing strength
+Bz = 1e-16              #Zeeman field
+phi = 0.0
+mu_values = np.linspace(-2.025, -2.00, 1000) #mu values to sweep over
 
+eigenvalues_list = []
+eigenstates_list = []
+#Sweeping over mu values
+for mu_val in tqdm(mu_values, desc="Computing eigenvalues for varying mu"):
+    # Recreating the Hamiltonian with the updated mu
+    H = Hamiltonian(t, alpha, mu_val, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta)
+
+    # Diagonalizing with a sparse eigensolver
+    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
+    order = np.argsort(eigenvalues) # ordering in size of eigenvalues
+
+    eigenvalues = eigenvalues[order]
+    eigenstates = eigenstates[:, order]
+
+    #discard all states with negative eigenvalues, since we only want the positive ABS states
+    keep_indices = np.where(eigenvalues > 0)[0]
+
+    #adding the ordered eigenvalues and eigenstates to lists
+    eigenvalues_list.append(eigenvalues[keep_indices])
+    eigenstates_list.append(eigenstates[:, keep_indices])
+
+eigenvalues_array = np.array(eigenvalues_list) #converting to array
+eigenstates_array = np.array(eigenstates_list) #converting to array
+
+#finding spin expectation values
+spins_pure = []
+for states in eigenstates_array:
+    spin_at_phi = []
+    for state in states.T:
+        spin = spin_expectation(state)
+        spin_at_phi.append(spin)
+    spins_pure.append(spin_at_phi)
+spins = np.array(spins_pure)
+
+#finding charge expectation values
+charges_pure = []
+for states in eigenstates_array:
+    charges_at_phi = []
+    for state in states.T:
+        charge = charge_expectation(state)
+        charges_at_phi.append(charge)
+    charges_pure.append(charges_at_phi)
+charges = np.array(charges_pure)
+
+#Tracking eigenstates
+track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
+
+#picking out ABS states (only the positive ones below the gap)
+abs_eigenvals_pure = []
+abs_eigenstates_pure = []
+abs_spins_pure = []
+abs_charges_pure = []
+#pick out the positive states below the gap
+for i in range(eigenvalues_array.shape[1]):
+    #checking that all values are positive
+    if True: #TODO: keep all for now!
+        abs_eigenvals_pure.append(eigenvalues_array[:, i])
+        abs_eigenstates_pure.append(eigenstates_array[:, :, i])
+        abs_spins_pure.append(spins[:, i])
+        abs_charges_pure.append(charges[:, i])
+
+#sort the eigenvals and eigenstates by size of eigenvals
+abs_eigenvals_pure = np.array(abs_eigenvals_pure)
+abs_eigenstates_pure = np.array(abs_eigenstates_pure)
+abs_spins_pure = np.array(abs_spins_pure)
+abs_charges_pure = np.array(abs_charges_pure)
+
+#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
+order_pure = np.argsort(np.mean(abs_eigenvals_pure, axis=1))
+abs_eigenvals_pure = abs_eigenvals_pure[order_pure]
+abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
+abs_spins_pure = abs_spins_pure[order_pure]
+abs_charges_pure = abs_charges_pure[order_pure]
+
+#doing the same for r=0.03
+r = 0.03
+
+eigenvalues_list = []
+eigenstates_list = []
+#Sweeping over mu values
+for mu_val in tqdm(mu_values, desc="Computing eigenvalues for varying mu"):
+    # Recreating the Hamiltonian with the updated mu
+    H = Hamiltonian(t, alpha, mu_val, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta)
+
+    # Diagonalizing with a sparse eigensolver
+    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
+    order = np.argsort(eigenvalues) # ordering in size of eigenvalues
+
+    eigenvalues = eigenvalues[order]
+    eigenstates = eigenstates[:, order]
+
+    #discard all states with negative eigenvalues, since we only want the positive ABS states
+    keep_indices = np.where(eigenvalues > 0)[0]
+
+    #adding the ordered eigenvalues and eigenstates to lists
+    eigenvalues_list.append(eigenvalues[keep_indices])
+    eigenstates_list.append(eigenstates[:, keep_indices])
+
+eigenvalues_array = np.array(eigenvalues_list) #converting to array
+eigenstates_array = np.array(eigenstates_list) #converting to array
+
+#finding spin expectation values
+spins_impure = []
+for states in eigenstates_array:
+    spin_at_phi = []
+    for state in states.T:
+        spin = spin_expectation(state)
+        spin_at_phi.append(spin)
+    spins_impure.append(spin_at_phi)
+spins = np.array(spins_impure)
+
+#finding charge expectation values
+charges_impure = []
+for states in eigenstates_array:
+    charges_at_phi = []
+    for state in states.T:
+        charge = charge_expectation(state)
+        charges_at_phi.append(charge)
+    charges_impure.append(charges_at_phi)
+charges = np.array(charges_impure)
+
+#Tracking eigenstates
+track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
+
+#picking out ABS states (only the positive ones below the gap)
+abs_eigenvals_impure = []
+abs_eigenstates_impure = []
+abs_spins_impure = []
+abs_charges_impure = []
+#pick out the positive states below the gap
+for i in range(eigenvalues_array.shape[1]):
+    #checking that all values are positive
+    if True: #TODO: keep all for now!
+        abs_eigenvals_impure.append(eigenvalues_array[:, i])
+        abs_eigenstates_impure.append(eigenstates_array[:, :, i])
+        abs_spins_impure.append(spins[:, i])
+        abs_charges_impure.append(charges[:, i])
+
+#sort the eigenvals and eigenstates by size of eigenvals
+abs_eigenvals_impure = np.array(abs_eigenvals_impure)
+abs_eigenstates_impure = np.array(abs_eigenstates_impure)
+abs_spins_impure = np.array(abs_spins_impure)
+abs_charges_impure = np.array(abs_charges_impure)
+
+#sorting the eigenvalues by mean size of eigenvalues over phi, to make the plotting more clear
+order_impure = np.argsort(np.mean(abs_eigenvals_impure, axis=1))
+abs_eigenvals_impure = abs_eigenvals_impure[order_impure]
+abs_eigenstates_impure = abs_eigenstates_impure[order_impure]
+abs_spins_impure = abs_spins_impure[order_impure]
+abs_charges_impure = abs_charges_impure[order_impure]
+
+#%%
+#plotting energies, spins and charge
+
+#energies
+plt.figure(figsize=(10, 6))
+for i in range(len(abs_eigenvals_pure)):
+    plt.plot(mu_values, abs_eigenvals_pure[i], linestyle='--')
+for i in range(len(abs_eigenvals_impure)):
+    plt.plot(mu_values, abs_eigenvals_impure[i], linestyle='-')
+plt.xlabel(r'$\mu$')
+plt.ylabel(r'$E$')
+plt.ylim(0, 0.0020)
+plt.xlim(-2.025, -2.00)
+plt.gca().invert_xaxis()
+plt.grid()
+plt.plot()
+
+#spins
+plt.figure(figsize=(10, 6))
+for i in range(len(abs_spins_pure)-2):
+    plt.plot(mu_values, abs_spins_pure[i], linestyle='--')
+for i in range(len(abs_spins_impure)-2):
+    plt.plot(mu_values, abs_spins_impure[i], linestyle='-')
+plt.xlabel(r'$\mu$')
+plt.ylabel(r'$S_z$')
+plt.ylim(-1, 1)
+plt.xlim(-2.025, -2.00)
+plt.gca().invert_xaxis()
+plt.grid()
+plt.plot()
+
+#charges
+plt.figure(figsize=(10, 6))
+for i in range(len(abs_charges_pure)-2):
+    plt.plot(mu_values, abs_charges_pure[i], linestyle='--')
+for i in range(len(abs_charges_impure)-2):
+    plt.plot(mu_values, abs_charges_impure[i], linestyle='-')
+plt.xlabel(r'$\mu$')
+plt.ylabel(r'$Q$')
+plt.ylim(-1, 1)
+plt.xlim(-2.025, -2.00)
+plt.gca().invert_xaxis()
+plt.grid()
+plt.show()
 #%%
 '''
 --------------------------------------------------------------------------------
@@ -696,7 +935,7 @@ print("Maximum error:", error)
 t = 1.0                 #Hopping amplitude
 alpha = 1e-1            #Spin-orbit
 alpha_prime = 1e-2      #Interband spin-orbit
-mu = -1.9               #Chemical potential
+mu = -2.032               #Chemical potential
 mu_prime = 1e-2         #Second band chemical potential
 Delta = 2e-3            #Pairing strength
 Bz = 0.0                #Zeeman field
@@ -728,7 +967,7 @@ for i in range(1, len(states)):
     energies[i] = energies[i][col_ind]
     states[i] = states[i][:, col_ind]
 
-for i in [0, 1, 2, 3, 4, 5, 6, 7]:
+for i in [4,5, 6,7]:
     plt.plot(k_values, energies[:, i], label=f'Band {i+1}')
 plt.axhline(0, color='k', linestyle='--')
 plt.xlabel('k')
@@ -736,7 +975,7 @@ plt.ylabel('Energy')
 plt.show()
 
 #doing the same with a shifted mu
-mu = -2.01
+mu = -2.032
 
 energies_shifted = []
 states_shifted = []
@@ -770,4 +1009,24 @@ for i in range(len(k_values)):
 energy_difference = energies_shifted - energies
 assert np.allclose(energy_difference, energy_difference[0]), "Energy difference is not constant across k values."
 print("Energy difference between the two mu values is constant across k values:", energy_difference[0])
+# %%
+#Finding the value of mu that gives same equal spacing between bands at k = 0.0
+t = 1.0                 #Hopping amplitude
+alpha = 1e-1            #Spin-orbit
+alpha_prime = 1e-2      #Interband spin-orbit
+mu = -2.032               #Chemical potential
+mu_prime = 1e-2         #Second band chemical potential
+Delta = 2e-3            #Pairing strength
+Bz = 0.0                #Zeeman field
+k = 0.0
+H0 = Hk(k)
+mu_vals = np.linspace(-2.1, -1.8, 20000)
+for mu_val in mu_vals:
+    mu = mu_val
+    H0 = Hk(k)
+    eigenvalues, _ = np.linalg.eigh(H0)
+    #checking if the all eight eigenvalues have same magnitude within a tolerance of 1e-4
+    if np.all(np.abs(np.diff(np.sort(np.abs(eigenvalues)))) < 1e-4):
+        print("Found mu value that gives equal spacing between bands at k=0:", mu_val)
+        break
 # %%
