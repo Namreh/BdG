@@ -21,6 +21,7 @@ plt.rcParams.update(
         "axes.titlesize": 14,
         "xtick.labelsize": 12,
         "ytick.labelsize": 12,  
+        "text.usetex": True,
         "xtick.top": True,
         "xtick.bottom": True,
         "xtick.direction": "in",
@@ -414,6 +415,7 @@ for i in range(len(abs_spins_impure)-2):
     plt.plot(phi_values, abs_spins_impure[i], linestyle='-', color=colors[i])
 plt.xlabel(r'$\phi$')
 plt.ylabel(r'$S_z$')
+plt.ylim(-1, 1)
 plt.grid()
 plt.show()
 
@@ -425,6 +427,7 @@ for i in range(len(abs_charges_impure)-2):
     plt.plot(phi_values, abs_charges_impure[i], linestyle='-', color=colors[i])
 plt.xlabel(r'$\phi$')
 plt.ylabel(r'$Q$')
+plt.ylim(-0.4, 0.4)
 plt.grid()
 plt.show()
 
@@ -441,12 +444,10 @@ M = 1000                #Number of sites for left and right
 L = 300                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
-Bz = 1e-6               #Zeeman field
-phi = 0.0
+Bz = 0.0                #Zeeman field
+phi = 0.0               #Phase difference between s.c. leads
 
-H = Hamiltonian
-
-mu_values = np.linspace(-2.025, -2.00, 1000) #mu values to sweep over
+mu_values = np.linspace(-2.025, -2.00, 500) #mu values to sweep over
 
 eigenvalues_list = []
 eigenstates_list = []
@@ -472,15 +473,44 @@ for mu_val in tqdm(mu_values, desc="Computing eigenvalues for varying mu"):
 eigenvalues_array = np.array(eigenvalues_list) #converting to array
 eigenstates_array = np.array(eigenstates_list) #converting to array
 
-#finding spin expectation values
-spins_pure = []
-for states in eigenstates_array:
-    spin_at_phi = []
-    for state in states.T:
-        spin = spin_expectation(state)
-        spin_at_phi.append(spin)
-    spins_pure.append(spin_at_phi)
-spins = np.array(spins_pure)
+#Tracking eigenstates
+#track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array])
+
+pairs = []
+#Going through eigenstates for each mu value and finding the degenerate pairs
+for i in range(eigenvalues_array.shape[1]):
+    for j in range(i+1, eigenvalues_array.shape[1]):
+        #checking if the eigenvalues are degenerate
+        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-10):
+            pairs.append((i, j))
+            print(f"Eigenvalues {i} and {j} are degenerate for all mu values.")
+            #check if eigenstates are orthogonal
+
+Sigmaz = sp.sparse.kron(
+        sp.sparse.eye(N),
+        sp.sparse.csr_matrix(sigmaz @ tauz)
+    )#spin expectation value over N
+
+spins = np.zeros((eigenstates_array.shape[0], len(pairs)*2), dtype=float) #preallocating array for spins
+for i, j in pairs:
+    #looping over mu values
+    for k in range(eigenstates_array.shape[0]):
+        psi = eigenstates_array[k, :, [i, j]] #picking out the degenerate eigenstates
+
+        G = psi @ psi.conj().T #2x2 matrix overlap matrix Gram matrix
+
+        G_vals, G_vecs = np.linalg.eigh(G) #diagonalizing the Gram matrix
+
+        G_inv_sqrt = G_vecs @ np.diag(1.0/np.sqrt(G_vals)) @ G_vecs.conj().T #inverse square root of the Gram matrix
+
+        psi_ortho = G_inv_sqrt @ psi #orthonormalized degenerate eigenstates
+
+        projected_Sz = psi_ortho @ Sigmaz @ psi_ortho.conj().T #2x2 matrix elements of spin operator in subspace
+
+        sz_values = np.linalg.eigvalsh(projected_Sz) #two eigenvalues +- spin
+
+        spins[k, i] = sz_values[0]
+        spins[k, j] = sz_values[1]
 
 #finding charge expectation values
 charges_pure = []
@@ -491,9 +521,6 @@ for states in eigenstates_array:
         charges_at_phi.append(charge)
     charges_pure.append(charges_at_phi)
 charges = np.array(charges_pure)
-
-#Tracking eigenstates
-track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
 
 #picking out ABS states (only the positive ones below the gap)
 abs_eigenvals_pure = []
@@ -549,15 +576,40 @@ for mu_val in tqdm(mu_values, desc="Computing eigenvalues for varying mu"):
 eigenvalues_array = np.array(eigenvalues_list) #converting to array
 eigenstates_array = np.array(eigenstates_list) #converting to array
 
-#finding spin expectation values
-spins_impure = []
-for states in eigenstates_array:
-    spin_at_phi = []
-    for state in states.T:
-        spin = spin_expectation(state)
-        spin_at_phi.append(spin)
-    spins_impure.append(spin_at_phi)
-spins = np.array(spins_impure)
+pairs = []
+#Going through eigenstates for each mu value and finding the degenerate pairs
+for i in range(eigenvalues_array.shape[1]):
+    for j in range(i+1, eigenvalues_array.shape[1]):
+        #checking if the eigenvalues are degenerate
+        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-10):
+            pairs.append((i, j))
+            print(f"Eigenvalues {i} and {j} are degenerate for all mu values.")
+
+Sigmaz = sp.sparse.kron(
+        sp.sparse.eye(N),
+        sp.sparse.csr_matrix(sigmaz @ tauz)
+    )#spin expectation value over N
+
+spins = np.zeros((eigenstates_array.shape[0], len(pairs)*2), dtype=float) #preallocating array for spins
+for i, j in pairs:
+    #looping over mu values
+    for k in range(eigenstates_array.shape[0]):
+        psi = eigenstates_array[k, :, [i, j]] #picking out the degenerate eigenstates
+
+        G = psi @ psi.conj().T #2x2 matrix overlap matrix Gram matrix
+
+        G_vals, G_vecs = np.linalg.eigh(G) #diagonalizing the Gram matrix
+
+        G_inv_sqrt = G_vecs @ np.diag(1.0/np.sqrt(G_vals)) @ G_vecs.conj().T #inverse square root of the Gram matrix
+
+        psi_ortho = G_inv_sqrt @ psi #orthonormalized degenerate eigenstates
+
+        projected_Sz = psi_ortho @ Sigmaz @ psi_ortho.conj().T #2x2 matrix elements of spin operator in subspace
+
+        sz_values = np.linalg.eigvalsh(projected_Sz) #two eigenvalues +- spin
+
+        spins[k, i] = sz_values[0]
+        spins[k, j] = sz_values[1]
 
 #finding charge expectation values
 charges_impure = []
@@ -568,9 +620,6 @@ for states in eigenstates_array:
         charges_at_phi.append(charge)
     charges_impure.append(charges_at_phi)
 charges = np.array(charges_impure)
-
-#Tracking eigenstates
-track_eigenstates(eigenstates_array, extra_lists=[eigenvalues_array, spins, charges])
 
 #picking out ABS states (only the positive ones below the gap)
 abs_eigenvals_impure = []
@@ -624,7 +673,7 @@ for i in range(len(abs_spins_impure)-2):
     plt.plot(mu_values, abs_spins_impure[i], linestyle='-', color=colors[i])
 plt.xlabel(r'$\mu$')
 plt.ylabel(r'$S_z$')
-plt.ylim(-1, 1)
+plt.ylim(-1.25, 1.25)
 plt.xlim(-2.025, -2.00)
 plt.gca().invert_xaxis()
 plt.grid()
