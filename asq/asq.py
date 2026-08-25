@@ -200,3 +200,172 @@ class Hamiltonian:
         H = H.tocsr()
 
         return H
+
+class TLS:
+    '''
+    Two level fluctuator system.
+    '''
+    def __init__(self, f, j, d):
+        '''
+        Initialize the class
+        
+        Parameters:
+            f (float): Frequency of the fluctuator.
+            j (int): Lattice site index of the fluctuator.
+        '''
+
+        self.f = f #Frequency of fluctuation
+        self.period = 1/f #Period of fluctuation
+        self.j = j #Lattice site index of the fluctuator.
+        self.state = np.random.choice([-1, 1]) #Random initial state +-1
+        self.t = 0.0 #Initial time
+        self.d = d #Matrix element difference for the fluctuator
+
+        #Find time until next flip
+        self.next_time = np.random.exponential(self.period)
+
+    def update_state(self, dt):
+        self.t += dt #Update time
+        if self.t >= self.next_time: #TODO: check this stuff
+            self.state *= -1
+            self.next_time = np.random.exponential(self.period) #Find time until next flip
+            self.t = 0.0 #Reset time
+
+class TelegraphNoiseOLD:
+    '''
+    Class that models telegraph noise in qubit system.
+    '''
+    def __init__(self, A, Dj, N, Nt, lf, hf, q0, q1):
+        '''
+        Initialize the class
+
+        Parameters:
+            A (float): Amplitude of the noise.
+            Dj (8x8 matrix): The observable operator for site j.
+            N (int): Total number of lattice sites.
+            Nt (int): Number of fluctuators.
+            lf (float): Lower frequency cutoff in Hz.
+            hf (float): Upper frequency cutoff in Hz.
+            q0 (np.ndarray): State vector for qubit state 0.
+            q1 (np.ndarray): State vector for qubit state 1.
+        '''
+        self.A = A
+        self.Dj = Dj
+        self.Nt = Nt
+        self.lf = lf
+        self.hf = hf
+        self.q0 = q0
+        self.q1 = q1
+
+        self.fluctuators = []
+        for _ in range(Nt):
+            f = self.get_frequency() #random frequency from 1/f distribution
+            j = np.random.randint(0, N) #random site between 0 and N-1
+
+            #ensuring no overlap of fluctuators.
+            while any(fluctuator.j == j for fluctuator in self.fluctuators):
+                j = np.random.randint(0, N)
+
+            q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
+            q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
+            d = (q0j.conj().T @ self.Dj @ q0j - q1j.conj().T @ self.Dj @ q1j)/2 #matrix element difference
+            
+
+            self.fluctuators.append(TLS(f, j, d))#adding a new fluctuator
+
+    def get_frequency(self):
+        '''
+        Function that picks frequency of fluctuator from 1/f distribution with IR and UV cutoffs.
+        '''
+        u = np.random.uniform(0, 1)
+        return self.lf * (self.hf/self.lf)**u
+
+    def update_fluctuators(self, dt):
+        '''
+        Function that updates the states of all fluctuators.
+        
+        Parameters:
+            dt (float): Time step for update.
+        '''
+        for fluctuator in self.fluctuators:
+            fluctuator.update_state(dt)
+
+    def F(self):
+        '''
+        Function that returns the noise strength at time t.
+        '''
+        sum = 0.0
+        for fluctuator in self.fluctuators:
+            sum += fluctuator.state*fluctuator.d
+        return self.A*sum
+
+
+class TelegraphNoise:
+    '''
+    Class that models telegraph noise in qubit system.
+    '''
+    def __init__(self, A, Dj, N, Nt, lf, hf, q0, q1):
+        '''
+        Initialize the class
+
+        Parameters:
+            A (float): Amplitude of the noise.
+            Dj (8x8 matrix): The observable operator for site j.
+            N (int): Total number of lattice sites.
+            Nt (int): Number of fluctuators.
+            lf (float): Lower frequency cutoff in Hz.
+            hf (float): Upper frequency cutoff in Hz.
+            q0 (np.ndarray): State vector for qubit state 0.
+            q1 (np.ndarray): State vector for qubit state 1.
+        '''
+        self.A = A
+        self.Dj = Dj
+        self.Nt = Nt
+        self.lf = lf
+        self.hf = hf
+        self.q0 = q0
+        self.q1 = q1
+
+        #Arrays to describe the fluctuators
+        self.frequencies = np.array([self.get_frequency() for _ in range(Nt)])  # Random frequencies from 1/f distribution
+        self.periods = 1 / self.frequencies # Periods of the fluctuators
+        self.sites = np.random.choice(N, size=Nt, replace=False) # Random and unique sites for fluctuators
+        self.states = np.random.choice([-1, 1], size=Nt) # Random initial states for fluctuators
+        self.t = np.zeros(Nt) # Initial times for each fluctuator
+        self.next_times = np.random.exponential(self.periods) # Time until next flip for each fluctuator
+        self.d = np.zeros(Nt, dtype=complex) # Matrix element differences for each fluctuator
+
+        for i in range(Nt):
+            j = self.sites[i]
+            q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
+            q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
+            d = (q0j.conj().T @ self.Dj @ q0j - q1j.conj().T @ self.Dj @ q1j)/2 #matrix element difference
+            self.d[i] = d # Store the matrix element difference
+        
+    def get_frequency(self):
+        '''
+        Function that picks frequency of fluctuator from 1/f distribution with IR and UV cutoffs.
+        '''
+        u = np.random.uniform(0, 1)
+        return self.lf * (self.hf/self.lf)**u
+
+    def update_fluctuators(self, dt):
+        '''
+        Function that updates the states of all fluctuators.
+        
+        Parameters:
+            dt (float): Time step for update. dt << minimal period of fluctuators.
+        '''
+        self.t += dt #Updating time of all fluctuators
+
+        mask = self.t >= self.next_times #Mask that finds fluctuators that should flip
+
+        self.states[mask] *= -1 #Flipping the states of the fluctuators that should flip
+        self.next_times[mask] = np.random.exponential(self.periods[mask]) #Finding new times for the flipped fluctuators
+        self.t[mask] = 0.0 #Resetting the time of the flipped fluctuators
+
+    def F(self):
+        '''
+        Function that returns the noise strength at time t.
+        '''
+        return self.A * np.dot(self.states, self.d)

@@ -10,24 +10,10 @@ import numpy as np
 import scipy as sp
 import matplotlib.pyplot as plt
 from tqdm import tqdm
-from asq.asq import Hamiltonian, track_eigenstates, spin_expectation, charge_expectation #importing the needed functions from asq.py
+from asq import Hamiltonian, track_eigenstates, spin_expectation, charge_expectation #importing the needed functions from asq.py
+ev = sp.constants.electron_volt #Electron volt
 
-#Styling preferences
-plt.rcParams.update(
-    {
-        "font.size": 14,
-        "axes.labelsize": 14,
-        "axes.titlesize": 14,
-        "xtick.labelsize": 12,
-        "ytick.labelsize": 12,  
-        "text.usetex": True,
-        "xtick.top": True,
-        "xtick.bottom": True,
-        "xtick.direction": "in",
-        "ytick.direction": "in",     
-        "lines.linewidth": 2,
-    }   
-)
+plt.style.use('../style.mplstyle')
 
 colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:brown', 'tab:pink']
 
@@ -729,3 +715,4 @@ plt.ylabel(r'$Q$')
 plt.ylim(-0.25, 0.25)
 plt.grid()
 plt.show()
+# %%

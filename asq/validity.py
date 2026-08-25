@@ -341,7 +341,7 @@ print("Maximum error:", error)
 t = 1.0                 #Hopping amplitude
 alpha = 1e-1            #Spin-orbit
 alpha_prime = 1e-2      #Interband spin-orbit
-mu = -2.032               #Chemical potential
+mu = -2.01               #Chemical potential
 mu_prime = 1e-2         #Second band chemical potential
 Delta = 2e-3            #Pairing strength
 Bz = 0.0                #Zeeman field
@@ -435,4 +435,19 @@ for mu_val in mu_vals:
     if np.all(np.abs(np.diff(np.sort(np.abs(eigenvalues)))) < 1e-4):
         print("Found mu value that gives equal spacing between bands at k=0:", mu_val)
         break
+# %%
+Cj = np.array(['cj↑1', 'cj↓1', 'cj↑2', 'c j↓2', 'c†j↑1', 'c†j↓1', 'c†j↑2', 'c†j↓2'])
+Cjdag = np.array(['c†j↑1', 'c†j↓1', 'c†j↑2', 'c†j↓2', 'cj↑1', 'c j↓1', 'cj↑2', 'cj↓2'])
+M = np.real_if_close(sigmay @ rhoy @ tauz)
+print(M)
+
+terms = []
+for i, left_op in enumerate(Cjdag):
+    for j, right_op in enumerate(Cj):
+        coeff = M[i, j]
+        if np.abs(coeff) > 1e-12:
+            coeff = np.real_if_close(coeff)
+            terms.append(f"({coeff}) {left_op}{right_op}")
+
+print(" + ".join(terms) if terms else "0")
 # %%
