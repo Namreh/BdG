@@ -29,7 +29,105 @@ def find_T2(tau_values, rho_01_average):
 
     return T2
 
+def simulate_telegraph_decoherence(energy0, energy1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e):
+    '''
+    Function that performs Y realizations of telegraph noise evolutions of a qubit system defined as an inital superposition between state_0 and state_1. The function returns the decoherence times for Ramsey and Hahn echo experiments for both charge and spin noise.
 
+    Parameters:
+        energy0: Energy of state_0
+        energy1: Energy of state_1
+        state_0: Eigenstate of the qubit system corresponding to energy0
+        state_1: Eigenstate of the qubit system corresponding to energy1
+        A_q: Amplitude of charge noise
+        A_s: Amplitude of spin noise
+        charge_operator: Operator corresponding to charge noise
+        spin_operator: Operator corresponding to spin noise
+        N: Number of sites in the system
+        Nt: Number of fluctuators
+        lf: Lower frequency cutoff for telegraph noise
+        hf: Upper frequency cutoff for telegraph noise
+        Y: Number of realizations to perform
+        tau: Maximum time for free evolution
+        t_values: Array of time values for the simulation, ends at tau.
+        N_e: Number of taus to simulate for in Hahn echo
+    Returns:
+        T2R_q: Decoherence time for Ramsey experiment with charge noise
+        T2R_s: Decoherence time for Ramsey experiment with spin noise
+        T2E_q: Decoherence time for Hahn echo experiment with charge noise
+        T2E_s: Decoherence time for Hahn echo experiment with spin noise
+    '''
+
+    omegaq = (energy0 - energy1)/(2*hbar) #Qubit frequency in energy
+    dt = t_values[1] - t_values[0] #Time step for simulation
+
+    phase_change_q_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
+    phase_change_s_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
+
+    #performing 500 runs to get an average decoherence time
+    for run in range(Y):
+        tn_q = TelegraphNoise(A_q, charge_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
+        tn_s = TelegraphNoise(A_s, spin_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
+
+        phase_change_q = 0.0 
+        phase_change_s = 0.0
+        for i, _ in enumerate(t_values):
+            #saving the change in phase for each run and time step
+            phase_change_q_matrix[run, i] = phase_change_q
+            phase_change_s_matrix[run, i] = phase_change_s
+
+            #Time evolving the system:
+            tn_q.update_fluctuators(dt) #updating the fluctuators
+            tn_s.update_fluctuators(dt) #updating the fluctuators
+
+            #Attempting here a more efficient calculation of time evolution
+            F = tn_q.F() #calculating F(t) as in paper
+            phase_change_q = (omegaq + F)*dt #Finding phase change for this time step
+
+            F = tn_s.F()
+            phase_change_s = (omegaq + F)*dt #Finding phase change for this time step
+
+    #Ramsey experiment:
+    cumulative_phase_q = np.cumsum(phase_change_q_matrix, axis=1) #Integral of phase change over time
+    cumulative_phase_s = np.cumsum(phase_change_s_matrix, axis=1) #Integral of phase change over time
+
+    rho_01_q_average = np.mean(0.5*np.exp(-2j*cumulative_phase_q), axis=0) #Average time evolution over the runs
+    rho_01_s_average = np.mean(0.5*np.exp(-2j*cumulative_phase_s), axis=0) #Average time evolution over the runs
+
+    #Fitting to the exponential decay function
+    T2R_q = find_T2(t_values, rho_01_q_average) #Extracting T2 from the fit parameters
+    
+    #same for spin
+    T2R_s = find_T2(t_values, rho_01_s_average) #Extracting T2 from the fit parameters
+
+    #Hahn echo experiment:
+    #Here we want to flip summing halfway through evolution for different evolution times tau.
+    variable_taus = np.linspace(0, tau, N_e)
+    rho_01_q_average = np.zeros(len(variable_taus), dtype=np.complex128) #Array to store the average off diagonal element of density matrix
+    rho_01_s_average = np.zeros(len(variable_taus), dtype=np.complex128) #Same for spin noise
+    rho_01_q_average[0] = 0.5 #inital off diagonal element
+    rho_01_s_average[0] = 0.5 #inital off diagonal element
+    for l, variable_tau in enumerate(variable_taus[1:]):
+        #Finding index to end and beginning of summation
+        halfway_index = np.argmin(np.abs(t_values - variable_tau/2))
+        end_index = np.argmin(np.abs(t_values - variable_tau))
+
+        #sum of phase change until halfway point
+        cumulative_phase_q_halfway = np.sum(phase_change_q_matrix[:, :halfway_index], axis=1)
+        cumulative_phase_s_halfway = np.sum(phase_change_s_matrix[:, :halfway_index], axis=1)
+
+        #sum of phase change from halfway point to variable_tau
+        cumulative_phase_q_second_half = np.sum(phase_change_q_matrix[:, halfway_index:end_index], axis=1)
+        cumulative_phase_s_second_half = np.sum(phase_change_s_matrix[:, halfway_index:end_index], axis=1)
+
+        #Adding the resulting off diagonal elements.
+        rho_01_q_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_q_halfway) * np.exp(2j*cumulative_phase_q_second_half)) #Flipping the sign of the second half
+        rho_01_s_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_s_halfway) * np.exp(2j*cumulative_phase_s_second_half)) #Flipping the sign of the second half
+
+    #Finding T2 for Hahn echo
+    T2E_q = find_T2(variable_taus, rho_01_q_average) #Extracting T2 from the fit parameters
+    T2E_s = find_T2(variable_taus, rho_01_s_average) #Extracting T2 from the fit parameters
+
+    return T2R_q, T2R_s, T2E_q, T2E_s #returning the decoherence times
 #%%
 '''
 --------------------------------------------------------
@@ -122,78 +220,13 @@ for phi in tqdm(phi_values):
     charge_diff = np.sqrt(charge_diff) #as in paper
     spin_diff = np.sqrt(spin_diff) #as in paper
 
-    omegaq = (energy_0 - energy_1)/(2*hbar) #Qubit frequency in energy
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
 
-    phase_change_q_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
-    phase_change_s_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
-
-    #performing 500 runs to get an average decoherence time
-    for run in range(Y):
-        tn_q = TelegraphNoise(A_q, charge_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
-        tn_s = TelegraphNoise(A_s, spin_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
-
-        phase_change_q = 0.0 
-        phase_change_s = 0.0
-        for i, _ in enumerate(t_values):
-            #saving the change in phase for each run and time step
-            phase_change_q_matrix[run, i] = phase_change_q
-            phase_change_s_matrix[run, i] = phase_change_s
-
-            #Time evolving the system:
-            tn_q.update_fluctuators(dt) #updating the fluctuators
-            tn_s.update_fluctuators(dt) #updating the fluctuators
-
-            #Attempting here a more efficient calculation of time evolution
-            F = tn_q.F() #calculating F(t) as in paper
-            phase_change_q = (omegaq + F)*dt #Finding phase change for this time step
-
-            F = tn_s.F()
-            phase_change_s = (omegaq + F)*dt #Finding phase change for this time step
-
-    #Ramsey experiment:
-    cumulative_phase_q = np.cumsum(phase_change_q_matrix, axis=1) #Integral of phase change over time
-    cumulative_phase_s = np.cumsum(phase_change_s_matrix, axis=1) #Integral of phase change over time
-
-    rho_01_q_average = np.mean(0.5*np.exp(-2j*cumulative_phase_q), axis=0) #Average time evolution over the runs
-    rho_01_s_average = np.mean(0.5*np.exp(-2j*cumulative_phase_s), axis=0) #Average time evolution over the runs
-
-    #Fitting to the exponential decay function
-    T2 = find_T2(t_values, rho_01_q_average) #Extracting T2 from the fit parameters
-    T2R_charge_pure_phi.append(T2) #Adding to list of T2 values for each phi
-
-    #same for spin
-    T2 = find_T2(t_values, rho_01_s_average) #Extracting T2 from the fit parameters
-    T2R_spin_pure_phi.append(T2) #Adding to list of T2 values for each phi
-
-    #Hahn echo experiment:
-    #Here we want to flip summing halfway through evolution for different evolution times tau.
-    variable_taus = np.linspace(0, tau, N_e)
-    rho_01_q_average = np.zeros(len(variable_taus), dtype=np.complex128) #Array to store the average off diagonal element of density matrix
-    rho_01_s_average = np.zeros(len(variable_taus), dtype=np.complex128) #Same for spin noise
-    rho_01_q_average[0] = 0.5 #inital off diagonal element
-    rho_01_s_average[0] = 0.5 #inital off diagonal element
-    for l, variable_tau in enumerate(variable_taus[1:]):
-        #Finding index to end and beginning of summation
-        halfway_index = np.argmin(np.abs(t_values - variable_tau/2))
-        end_index = np.argmin(np.abs(t_values - variable_tau))
-
-        #sum of phase change until halfway point
-        cumulative_phase_q_halfway = np.sum(phase_change_q_matrix[:, :halfway_index], axis=1)
-        cumulative_phase_s_halfway = np.sum(phase_change_s_matrix[:, :halfway_index], axis=1)
-
-        #sum of phase change from halfway point to variable_tau
-        cumulative_phase_q_second_half = np.sum(phase_change_q_matrix[:, halfway_index:end_index], axis=1)
-        cumulative_phase_s_second_half = np.sum(phase_change_s_matrix[:, halfway_index:end_index], axis=1)
-
-        #Adding the resulting off diagonal elements.
-        rho_01_q_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_q_halfway) * np.exp(2j*cumulative_phase_q_second_half)) #Flipping the sign of the second half
-        rho_01_s_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_s_halfway) * np.exp(2j*cumulative_phase_s_second_half)) #Flipping the sign of the second half
-
-    #Finding T2 for Hahn echo
-    T2 = find_T2(variable_taus, rho_01_q_average) #Extracting T2 from the fit parameters
-    T2E_charge_pure_phi.append(T2) #Adding to list of T2 values for each phi
-    T2 = find_T2(variable_taus, rho_01_s_average) #Extracting T2 from the fit parameters
-    T2E_spin_pure_phi.append(T2) #Adding to list of T2 values for each phi
+    T2R_charge_pure_phi.append(T2R_q) #Adding to list of T2 values for each phi
+    T2R_spin_pure_phi.append(T2R_s) #Adding to list of T2 values for each phi
+    T2E_charge_pure_phi.append(T2E_q) #Adding to list of T2 values for each phi
+    T2E_spin_pure_phi.append(T2E_s) #Adding to list of T2 values for each phi
 
     charge_diffs_pure.append(charge_diff)
     spin_diffs_pure.append(spin_diff)
@@ -251,79 +284,14 @@ for phi in tqdm(phi_values):
     charge_diff = np.sqrt(charge_diff) #as in paper
     spin_diff = np.sqrt(spin_diff) #as in paper
 
-    omegaq = (energy_0 - energy_1)/(2*hbar) #Qubit frequency in energy
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
 
-    phase_change_q_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
-    phase_change_s_matrix = np.zeros((Y, len(t_values)), dtype=np.complex128) #Matrix of size (Y, len(t_values)) storing change in phase
-
-    #performing 500 runs to get an average decoherence time
-    for run in range(Y):
-        tn_q = TelegraphNoise(A_q, charge_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
-        tn_s = TelegraphNoise(A_s, spin_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
-
-        phase_change_q = 0.0 
-        phase_change_s = 0.0
-        for i, _ in enumerate(t_values):
-            #saving the change in phase for each run and time step
-            phase_change_q_matrix[run, i] = phase_change_q
-            phase_change_s_matrix[run, i] = phase_change_s
-
-            #Time evolving the system
-            tn_q.update_fluctuators(dt)
-            tn_s.update_fluctuators(dt)
-
-            #Attempting here a more efficient calculation of time evolution
-            F = tn_q.F() #calculating F(t) as in paper
-            phase_change_q = (omegaq + F)*dt #Finding phase change for this time step
-
-            F = tn_s.F()
-            phase_change_s = (omegaq + F)*dt #Finding phase change for this time step
-
-    #Ramsey experiment:
-    cumulative_phase_q = np.cumsum(phase_change_q_matrix, axis=1) #Integral of phase change over time
-    cumulative_phase_s = np.cumsum(phase_change_s_matrix, axis=1) #Integral of phase change over time
-
-    rho_01_q_average = np.mean(0.5*np.exp(-2j*cumulative_phase_q), axis=0) #Average time evolution over the runs
-    rho_01_s_average = np.mean(0.5*np.exp(-2j*cumulative_phase_s), axis=0) #Average time evolution over the runs
-
-    #Fitting to the exponential decay function
-    T2 = find_T2(t_values, rho_01_q_average) #Extracting T2 from the fit parameters
-    T2R_charge_impure_phi.append(T2) #Adding to list of T2 values for each phi
-
-    #same for spin
-    T2 = find_T2(t_values, rho_01_s_average) #Extracting T2 from the fit parameters
-    T2R_spin_impure_phi.append(T2) #Adding to list of T2
-
-    #Hahn echo experiment:
-    #Here we want to flip summing halfway through evolution for different evolution times tau.
-    variable_taus = np.linspace(0, tau, N_e)
-    rho_01_q_average = np.zeros(len(variable_taus), dtype=np.complex128) #Array to store the average off diagonal element of density matrix
-    rho_01_s_average = np.zeros(len(variable_taus), dtype=np.complex128) #Same for spin noise
-    rho_01_q_average[0] = 0.5 #inital off diagonal element
-    rho_01_s_average[0] = 0.5 #inital off diagonal element
-    for l, variable_tau in enumerate(variable_taus[1:]):
-        #Finding index to end and beginning of summation
-        halfway_index = np.argmin(np.abs(t_values - variable_tau/2))
-        end_index = np.argmin(np.abs(t_values - variable_tau))
-
-        #sum of phase change until halfway point
-        cumulative_phase_q_halfway = np.sum(phase_change_q_matrix[:, :halfway_index], axis=1)
-        cumulative_phase_s_halfway = np.sum(phase_change_s_matrix[:, :halfway_index], axis=1)
-
-        #sum of phase change from halfway point to variable_tau
-        cumulative_phase_q_second_half = np.sum(phase_change_q_matrix[:, halfway_index:end_index], axis=1)
-        cumulative_phase_s_second_half = np.sum(phase_change_s_matrix[:, halfway_index:end_index], axis=1)
-
-        #Adding the resulting off diagonal elements.
-        rho_01_q_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_q_halfway) * np.exp(2j*cumulative_phase_q_second_half)) #Flipping the sign of the second half
-        rho_01_s_average[l+1] = np.mean(0.5*np.exp(-2j*cumulative_phase_s_halfway) * np.exp(2j*cumulative_phase_s_second_half)) #Flipping the sign of the second half
-
-    #Finding T2 for Hahn echo
-    T2 = find_T2(variable_taus, rho_01_q_average) #Extracting T2 from the fit parameters
-    T2E_charge_impure_phi.append(T2) #Adding to list of T2 values for each phi
-    T2 = find_T2(variable_taus, rho_01_s_average) #Extracting T2 from the fit parameters
-    T2E_spin_impure_phi.append(T2) #Adding to list of T2 values for each phi
-
+    T2R_charge_impure_phi.append(T2R_q) #Adding to list of T2 values for each phi
+    T2R_spin_impure_phi.append(T2R_s) #Adding to list of T2 values for each phi
+    T2E_charge_impure_phi.append(T2E_q) #Adding to list of T2 values for each phi
+    T2E_spin_impure_phi.append(T2E_s) #Adding to list of T2 values for each phi
+    
     charge_diffs_impure.append(charge_diff)
     spin_diffs_impure.append(spin_diff)
 
