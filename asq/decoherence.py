@@ -128,6 +128,39 @@ def simulate_telegraph_decoherence(energy0, energy1, state_0, state_1, A_q, A_s,
     T2E_s = find_T2(variable_taus, rho_01_s_average) #Extracting T2 from the fit parameters
 
     return T2R_q, T2R_s, T2E_q, T2E_s #returning the decoherence times
+
+def diagonalize_subspace(state_0, state_1):
+    '''
+    Function that takes in two degenerate states forming a subspace and returns 
+    the two states as eigenstates of the projected spin operator PSzP in that subspace.
+
+    Parameters:
+        state_0 (ndarray): One of the degenerate states. Dimension (8N, )
+        state_1 (ndarray): The other degenerate state. Dimension (8N, )
+    '''
+    #Spin operator over all sites
+    Sigmaz = sp.sparse.kron(
+            sp.sparse.eye(len(state_0)//8),
+            sp.sparse.csr_matrix(sigmaz @ tauz)
+        )
+
+    psi = np.column_stack((state_0, state_1)) #Constructing the matrix of degenerate states
+    
+    G = psi.conj().T @ psi #Gram matrix
+
+    G_vals, G_vecs = np.linalg.eigh(G) #Diagonalizing the Gram matrix
+
+    G_inv_sqrt = G_vecs @ np.diag(1/np.sqrt(G_vals)) @ G_vecs.conj().T #inverse square root of the Gram matrix
+
+    psi_ortho = psi@G_inv_sqrt #Orthonormalizing the degenerate states
+
+    projected_Sz = psi_ortho.conj().T @ Sigmaz @ psi_ortho #Projecting Sz onto the degenerate subspace
+    
+    _, Sz_vecs = np.linalg.eigh(projected_Sz) #Diagonalizing the projected Sz
+
+    new_state_0 = psi_ortho @ Sz_vecs[:, 0] #New state_0
+    new_state_1 = psi_ortho @ Sz_vecs[:, 1] #New state_1
+    return new_state_0, new_state_1
 #%%
 '''
 --------------------------------------------------------
@@ -159,7 +192,7 @@ dt = 1/(hf*10) #Time step for simulation
 A_q = 4e12 #F in paper
 A_s = 200e9 #200GHz
 Y = 500 #number of simulations to run
-N_e = 21 #Number of taus to simulate for in Hahn echo
+N_e = 42 #Number of taus to simulate for in Hahn echo
 
 phi_values = np.linspace(1e-1, np.pi-1e-1, 21) #Varying phi from 0 to 2pi
 t_values = np.arange(0, tau, dt) #Time values for the simulation
@@ -334,6 +367,357 @@ plt.plot(phi_values, np.array(spin_diffs_impure)*(np.max(inverse_T2R_impure)/np.
 plt.xlabel(r'$\Phi$')
 plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
 plt.xticks([0, np.pi], [r'$0$', r'$\pi$'])
+plt.grid()
+plt.show()
+# %%
+'''
+--------------------------------------------------------
+REPRODUCING FIGURE 5 FROM THE PAPER BELOW HERE.
+RAMSEY AND HAHN ECHO EXPERIMENT FOR R=0.0 AND R=0.03 
+WITH CHARGE AND SPIN FLUCTUATORS SEPERATELY.
+--------------------------------------------------------
+'''
+
+#System parameters
+phi = 0.0   #Phase difference across the junction
+Bz = 0.0
+mu_values = np.linspace(-2.025, -2.00, 42)*t #mu values to sweep over
+
+#%%
+'''
+Varying mu and calculating T2 for r=0.00.
+'''
+
+r = 0.00    #Reflection at interfaces 
+
+#Lists to store decoherence times
+T2R_charge_pure_mu = [] #Ramsey decoherence times for charge noise
+T2R_spin_pure_mu = [] #Ramsey decoherence times for spin noise
+T2E_charge_pure_mu = [] #Hahn echo decoherence times for charge noise
+T2E_spin_pure_mu = [] #Hahn echo decoherence times for spin noise
+charge_diffs_pure_mu = [] #List storing charge differences for each mu
+spin_diffs_pure_mu = [] #List storing spin differences for each mu
+total_spin = []
+for mu in tqdm(mu_values):
+    H_tb = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    #diagonalizing the Hamiltonian
+    eigenvalues, eigenstates = H_tb.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #ordering eigenvalues and eigenstates after energy
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]     
+
+    #keeping only positive eigenvalue states
+    keep_idx = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep_idx]
+    eigenstates = eigenstates[:, keep_idx]
+
+    #picking out our qubit system states TODO: find out what to do with degenerate states
+    state_0 = eigenstates[:, 0]
+    energy_0 = eigenvalues[0]
+    state_1 = eigenstates[:, 1]
+    energy_1 = eigenvalues[1]
+
+    state_0, state_1 =diagonalize_subspace(state_0, state_1) #Defining qubit states as eigenstates of projected spin operator in the subspace.
+
+    #Calculating difference in charge and spin between the two states
+    charge_diff = 0
+    spin_diff = 0
+    for site in range(N): #loop over sites
+        site_state_0 = state_0[8*site:8*(site+1)]
+        site_state_1 = state_1[8*site:8*(site+1)]
+        charge_exp_0 = np.real(np.vdot(site_state_0, tauz @ site_state_0))
+        charge_exp_1 = np.real(np.vdot(site_state_1, tauz @ site_state_1))
+        spin_exp_0 = np.real(np.vdot(site_state_0, sigmaz @ tauz @ site_state_0))
+        spin_exp_1 = np.real(np.vdot(site_state_1, sigmaz @ tauz @ site_state_1))
+
+        charge_diff += (charge_exp_1 - charge_exp_0)**2
+        spin_diff += (spin_exp_1 - spin_exp_0)**2
+
+    charge_diff = np.sqrt(charge_diff) #as in paper
+    spin_diff = np.sqrt(spin_diff) #as in paper
+
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+
+    T2R_charge_pure_mu.append(T2R_q) #Adding to list of T2 values for each mu
+    T2R_spin_pure_mu.append(T2R_s) #Adding to list of T2 values for each mu
+    T2E_charge_pure_mu.append(T2E_q) #Adding to list of T2 values for each mu
+    T2E_spin_pure_mu.append(T2E_s) #Adding to list of T2 values for each mu
+
+    charge_diffs_pure_mu.append(charge_diff)
+    spin_diffs_pure_mu.append(spin_diff)
+
+#%%
+
+'''
+Varying mu and calculating T2 for r=0.03.
+'''
+
+#changing the reflectivity
+r = 0.03 
+
+#Lists to store decoherence times
+T2R_charge_impure_mu = [] #Ramsey decoherence times for charge noise
+T2R_spin_impure_mu = [] #Ramsey decoherence times for spin noise
+T2E_charge_impure_mu = [] #Hahn echo decoherence times for charge noise
+T2E_spin_impure_mu = [] #Hahn echo decoherence times for spin noise
+charge_diffs_impure_mu = [] #List storing charge differences for each mu
+spin_diffs_impure_mu = [] #List storing spin differences for each mu
+total_spin = []
+for mu in tqdm(mu_values):
+    H_tb = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    #diagonalizing the Hamiltonian
+    eigenvalues, eigenstates = H_tb.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #ordering eigenvalues and eigenstates after energy
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]     
+
+    #keeping only positive eigenvalue states
+    keep_idx = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep_idx]
+    eigenstates = eigenstates[:, keep_idx]
+
+    #picking out our qubit system states TODO: find out what to do with degenerate states
+    state_0 = eigenstates[:, 0]
+    energy_0 = eigenvalues[0]
+    state_1 = eigenstates[:, 1]
+    energy_1 = eigenvalues[1]
+
+    state_0, state_1 = diagonalize_subspace(state_0, state_1) #Defining qubit states as eigenstates of projected spin operator in the subspace.
+
+    #Calculating difference in charge and spin between the two states
+    charge_diff = 0
+    spin_diff = 0
+    for site in range(N): #loop over sites
+        site_state_0 = state_0[8*site:8*(site+1)]
+        site_state_1 = state_1[8*site:8*(site+1)]
+        charge_exp_0 = np.real(np.vdot(site_state_0, tauz @ site_state_0))
+        charge_exp_1 = np.real(np.vdot(site_state_1, tauz @ site_state_1))
+        spin_exp_0 = np.real(np.vdot(site_state_0, sigmaz @ tauz @ site_state_0))
+        spin_exp_1 = np.real(np.vdot(site_state_1, sigmaz @ tauz @ site_state_1))
+
+        charge_diff += (charge_exp_1 - charge_exp_0)**2
+        spin_diff += (spin_exp_1 - spin_exp_0)**2
+
+    charge_diff = np.sqrt(charge_diff) #as in paper
+    spin_diff = np.sqrt(spin_diff) #as in paper
+
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+
+    T2R_charge_impure_mu.append(T2R_q) #Adding to list of T2 values for each mu
+    T2R_spin_impure_mu.append(T2R_s) #Adding to list of T2 values for each mu
+    T2E_charge_impure_mu.append(T2E_q) #Adding to list of T2 values for each mu
+    T2E_spin_impure_mu.append(T2E_s) #Adding to list of T2 values for each mu
+
+    charge_diffs_impure_mu.append(charge_diff)
+    spin_diffs_impure_mu.append(spin_diff)
+
+# %%
+'''
+Plotting Figure 6 from the paper.
+'''
+plt.figure(figsize=(8, 4))
+inverse_T2R_pure = 1/np.array(T2R_spin_pure_mu) * 1e-9 #Converting to ns^-1
+inverse_T2E_pure = 1/np.array(T2E_spin_pure_mu) * 1e-9 #Converting to ns^-1
+inverse_T2R_impure = 1/np.array(T2R_spin_impure_mu) * 1e-9 #Converting to ns^-1
+inverse_T2E_impure = 1/np.array(T2E_spin_impure_mu) * 1e-9 #Converting to ns^-1
+plt.scatter(mu_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
+plt.scatter(mu_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
+plt.plot(mu_values, np.array(spin_diffs_pure_mu)*(np.max(inverse_T2R_pure)/np.max(spin_diffs_pure_mu)), linestyle='--', color='tab:blue')
+plt.scatter(mu_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
+plt.scatter(mu_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
+plt.plot(mu_values, np.array(spin_diffs_impure_mu)*(np.max(inverse_T2R_impure)/np.max(spin_diffs_impure_mu)), linestyle='-', color='tab:blue')
+plt.xlabel(r'$\mu$')
+plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
+plt.xlim(-2.025*t, -2.00*t)
+plt.gca().invert_xaxis()
+plt.grid()
+plt.show()
+# %%
+'''
+--------------------------------------------------------
+REPRODUCING FIGURE 7 FROM THE PAPER BELOW HERE.
+--------------------------------------------------------
+'''
+phi = 0.0
+mu = -2.01*t
+
+Bz_values = np.linspace(1e-6*t, Delta/10, 21) #Varying Bz avoiding 0 bcs of degeneracy.
+
+#%%
+'''
+Varying Bz and calculating T2 for r=0.00.
+'''
+
+r = 0.0
+
+#Lists to store decoherence times
+T2R_charge_pure_Bz = [] #Ramsey decoherence times for charge noise
+T2R_spin_pure_Bz = [] #Ramsey decoherence times for spin noise
+T2E_charge_pure_Bz = [] #Hahn echo decoherence times for charge noise
+T2E_spin_pure_Bz = [] #Hahn echo decoherence times for spin noise
+charge_diffs_pure_Bz = [] #List storing charge differences for each Bz
+spin_diffs_pure_Bz = [] #List storing spin differences for each Bz
+total_spin = []
+for Bz in tqdm(Bz_values):
+    H_tb = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    #diagonalizing the Hamiltonian
+    eigenvalues, eigenstates = H_tb.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #ordering eigenvalues and eigenstates after energy
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]     
+
+    #keeping only positive eigenvalue states
+    keep_idx = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep_idx]
+    eigenstates = eigenstates[:, keep_idx]
+
+    #picking out our qubit system states TODO: find out what to do with degenerate states
+    state_0 = eigenstates[:, 0]
+    energy_0 = eigenvalues[0]
+    state_1 = eigenstates[:, 1]
+    energy_1 = eigenvalues[1]
+
+    #Calculating difference in charge and spin between the two states
+    charge_diff = 0
+    spin_diff = 0
+    for site in range(N): #loop over sites
+        site_state_0 = state_0[8*site:8*(site+1)]
+        site_state_1 = state_1[8*site:8*(site+1)]
+        charge_exp_0 = np.real(np.vdot(site_state_0, tauz @ site_state_0))
+        charge_exp_1 = np.real(np.vdot(site_state_1, tauz @ site_state_1))
+        spin_exp_0 = np.real(np.vdot(site_state_0, sigmaz @ tauz @ site_state_0))
+        spin_exp_1 = np.real(np.vdot(site_state_1, sigmaz @ tauz @ site_state_1))
+
+        charge_diff += (charge_exp_1 - charge_exp_0)**2
+        spin_diff += (spin_exp_1 - spin_exp_0)**2
+
+    charge_diff = np.sqrt(charge_diff) #as in paper
+    spin_diff = np.sqrt(spin_diff) #as in paper
+
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+
+
+    T2R_charge_pure_Bz.append(T2R_q) #Adding to list of T2 values for each Bz
+    T2R_spin_pure_Bz.append(T2R_s) #Adding to list of T2 values for each Bz
+    T2E_charge_pure_Bz.append(T2E_q) #Adding to list of T2 values for each Bz
+    T2E_spin_pure_Bz.append(T2E_s) #Adding to list of T2 values for each Bz
+
+    charge_diffs_pure_Bz.append(charge_diff)
+    spin_diffs_pure_Bz.append(spin_diff)
+
+#%%
+'''
+Varying Bz and calculating T2 for r=0.03.
+'''
+
+r = 0.03
+
+#Lists to store decoherence times
+T2R_charge_impure_Bz = [] #Ramsey decoherence times for charge noise
+T2R_spin_impure_Bz = [] #Ramsey decoherence times for spin noise
+T2E_charge_impure_Bz = [] #Hahn echo decoherence times for charge noise
+T2E_spin_impure_Bz = [] #Hahn echo decoherence times for spin noise
+charge_diffs_impure_Bz = [] #List storing charge differences for each Bz
+spin_diffs_impure_Bz = [] #List storing spin differences for each Bz
+total_spin = []
+for Bz in tqdm(Bz_values):
+    H_tb = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    #diagonalizing the Hamiltonian
+    eigenvalues, eigenstates = H_tb.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #ordering eigenvalues and eigenstates after energy
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]     
+
+    #keeping only positive eigenvalue states
+    keep_idx = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep_idx]
+    eigenstates = eigenstates[:, keep_idx]
+
+    #picking out our qubit system states TODO: find out what to do with degenerate states
+    state_0 = eigenstates[:, 0]
+    energy_0 = eigenvalues[0]
+    state_1 = eigenstates[:, 1]
+    energy_1 = eigenvalues[1]
+
+    #Calculating difference in charge and spin between the two states
+    charge_diff = 0
+    spin_diff = 0
+    for site in range(N): #loop over sites
+        site_state_0 = state_0[8*site:8*(site+1)]
+        site_state_1 = state_1[8*site:8*(site+1)]
+        charge_exp_0 = np.real(np.vdot(site_state_0, tauz @ site_state_0))
+        charge_exp_1 = np.real(np.vdot(site_state_1, tauz @ site_state_1))
+        spin_exp_0 = np.real(np.vdot(site_state_0, sigmaz @ tauz @ site_state_0))
+        spin_exp_1 = np.real(np.vdot(site_state_1, sigmaz @ tauz @ site_state_1))
+
+        charge_diff += (charge_exp_1 - charge_exp_0)**2
+        spin_diff += (spin_exp_1 - spin_exp_0)**2
+
+    charge_diff = np.sqrt(charge_diff) #as in paper
+    spin_diff = np.sqrt(spin_diff) #as in paper
+
+    #Perform the decoherence simulation
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+
+    T2R_charge_impure_Bz.append(T2R_q) #Adding to list of T2 values for each Bz
+    T2R_spin_impure_Bz.append(T2R_s) #Adding to list of T2 values for each Bz
+    T2E_charge_impure_Bz.append(T2E_q) #Adding to list of T2 values for each Bz
+    T2E_spin_impure_Bz.append(T2E_s) #Adding to list of T2 values for each Bz
+
+    charge_diffs_impure_Bz.append(charge_diff)
+    spin_diffs_impure_Bz.append(spin_diff)
+
+#%%
+'''
+Plotting Figure 7 from the paper.
+'''
+#plotting for charge
+plt.figure(figsize=(8, 4))
+inverse_T2R_pure = 1/np.array(T2R_charge_pure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2E_pure = 1/np.array(T2E_charge_pure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2R_impure = 1/np.array(T2R_charge_impure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2E_impure = 1/np.array(T2E_charge_impure_Bz) * 1e-9 #Converting to ns^-1
+plt.scatter(Bz_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
+plt.plot(Bz_values, np.array(charge_diffs_pure_Bz)*(np.max(inverse_T2R_pure)/np.max(charge_diffs_pure_Bz)), linestyle='--', color='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
+plt.plot(Bz_values, np.array(charge_diffs_impure_Bz)*(np.max(inverse_T2R_impure)/np.max(charge_diffs_impure_Bz)), linestyle='-', color='tab:blue')
+plt.xlabel(r'$B_z$')
+plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
+plt.grid()
+plt.show()
+
+
+#plotting for spins
+plt.figure(figsize=(8, 4))
+inverse_T2R_pure = 1/np.array(T2R_spin_pure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2E_pure = 1/np.array(T2E_spin_pure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2R_impure = 1/np.array(T2R_spin_impure_Bz) * 1e-9 #Converting to ns^-1
+inverse_T2E_impure = 1/np.array(T2E_spin_impure_Bz) * 1e-9 #Converting to ns^-1
+plt.scatter(Bz_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
+plt.plot(Bz_values, np.array(spin_diffs_pure_Bz)*(np.max(inverse_T2R_pure)/np.max(spin_diffs_pure_Bz)), linestyle='--', color='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
+plt.scatter(Bz_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
+plt.plot(Bz_values, np.array(spin_diffs_impure_Bz)*(np.max(inverse_T2R_impure)/np.max(spin_diffs_impure_Bz)), linestyle='-', color='tab:blue')
+plt.xlabel(r'$B_z$')
+plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
 plt.grid()
 plt.show()
 # %%
