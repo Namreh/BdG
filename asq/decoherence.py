@@ -7,13 +7,13 @@ Author: Herman Neple
 #%%
 #Importing libraries
 import numpy as np
+np.random.seed(42)#meaning of life
 import scipy as sp
 import matplotlib.pyplot as plt
 plt.style.use('../style.mplstyle')
 from tqdm import tqdm
-from asq import Hamiltonian, TelegraphNoise, tauz, sigmaz
+from asq import Hamiltonian, TelegraphNoise, tauz, sigmaz, sigmay
 from scipy.optimize import curve_fit
-
 #Defining needed matrices and constants
 etaz = np.array([[1, 0], [0, -1]]) #Pauli matrix in qubit basis space
 hbar = sp.constants.hbar #Planck's constant
@@ -29,7 +29,7 @@ def find_T2(tau_values, rho_01_average):
 
     return T2
 
-def simulate_telegraph_decoherence(energy0, energy1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e):
+def simulate_telegraph_decoherence(energy0, energy1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e):
     '''
     Function that performs Y realizations of telegraph noise evolutions of a qubit system defined as an inital superposition between state_0 and state_1. The function returns the decoherence times for Ramsey and Hahn echo experiments for both charge and spin noise.
 
@@ -65,8 +65,8 @@ def simulate_telegraph_decoherence(energy0, energy1, state_0, state_1, A_q, A_s,
 
     #performing 500 runs to get an average decoherence time
     for run in range(Y):
-        tn_q = TelegraphNoise(A_q, charge_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
-        tn_s = TelegraphNoise(A_s, spin_operator, N, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
+        tn_q = TelegraphNoise(A_q, charge_operator, L, M, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
+        tn_s = TelegraphNoise(A_s, spin_operator, L, M, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
 
         phase_change_q = 0.0 
         phase_change_s = 0.0
@@ -197,8 +197,6 @@ N_e = 42 #Number of taus to simulate for in Hahn echo
 phi_values = np.linspace(1e-1, np.pi-1e-1, 21) #Varying phi from 0 to 2pi
 t_values = np.arange(0, tau, dt) #Time values for the simulation
 
-#setting random seed for reproducibility
-np.random.seed(42)#meaning of life
 #%%
 '''
 Varying phi and calculating T2 for r = 0.00
@@ -254,7 +252,7 @@ for phi in tqdm(phi_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
     T2R_charge_pure_phi.append(T2R_q) #Adding to list of T2 values for each phi
     T2R_spin_pure_phi.append(T2R_s) #Adding to list of T2 values for each phi
@@ -318,7 +316,7 @@ for phi in tqdm(phi_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
     T2R_charge_impure_phi.append(T2R_q) #Adding to list of T2 values for each phi
     T2R_spin_impure_phi.append(T2R_s) #Adding to list of T2 values for each phi
@@ -440,7 +438,7 @@ for mu in tqdm(mu_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
     T2R_charge_pure_mu.append(T2R_q) #Adding to list of T2 values for each mu
     T2R_spin_pure_mu.append(T2R_s) #Adding to list of T2 values for each mu
@@ -509,7 +507,7 @@ for mu in tqdm(mu_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
     T2R_charge_impure_mu.append(T2R_q) #Adding to list of T2 values for each mu
     T2R_spin_impure_mu.append(T2R_s) #Adding to list of T2 values for each mu
@@ -606,7 +604,7 @@ for Bz in tqdm(Bz_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
 
     T2R_charge_pure_Bz.append(T2R_q) #Adding to list of T2 values for each Bz
@@ -672,7 +670,7 @@ for Bz in tqdm(Bz_values):
     spin_diff = np.sqrt(spin_diff) #as in paper
 
     #Perform the decoherence simulation
-    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, N, Nt, lf, hf, Y, tau, t_values, N_e)
+    T2R_q, T2R_s, T2E_q, T2E_s = simulate_telegraph_decoherence(energy_0, energy_1, state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e)
 
     T2R_charge_impure_Bz.append(T2R_q) #Adding to list of T2 values for each Bz
     T2R_spin_impure_Bz.append(T2R_s) #Adding to list of T2 values for each Bz
@@ -720,4 +718,45 @@ plt.xlabel(r'$B_z$')
 plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
 plt.grid()
 plt.show()
+
+# %%
+'''
+Using realistic parameters as defined in the paper.
+'''
+
+t = 1                   #Hopping units 50THz as pairing should be 50GHz
+Delta = 1e-3*t          #Pairing strength 
+mu = -2.01*t            #Chemical potential
+r = 0.05
+L = 69
+M = 500
+N = 2*M + L
+phi = 0
+Bz = 2e-4*t #should correspond to 70mT
+
+#assuming the above expressions are correct. The below values are said to be approx
+alpha = 0.05797102*t     #Spin-orbit approx!
+alpha_prime = 0.00896*t    #Interband spin-orbit approx!
+mu_prime = 0.00365*t
+
+H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+
+#Sort eigenvalues and states
+sort = np.argsort(eigenvalues)
+eigenvalues = eigenvalues[sort]
+eigenstates = eigenstates[:, sort]
+
+#Keep only positive
+keep = np.where(eigenvalues > 0)[0]
+eigenvalues = eigenvalues[keep]
+eigenstates = eigenstates[:, keep]
+
+print(eigenvalues)
+print(Delta)
+#energy here is in units of 50THz, we want to display in units of 1 GHz
+freq = (eigenvalues[1] - eigenvalues[0]) / (2) * 50e3 #GHz
+print(freq)
 # %%

@@ -55,7 +55,7 @@ H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta).H 
 print(f"Hamiltonian should be {8*N}x{8*N}, actual shape: ", H.shape)
 
 #HERMITICITY:
-hermiticity_check = np.allclose(H.toarray(), H.getH().toarray())
+hermiticity_check = np.allclose(H.toarray(), H.getH().toarray(), rtol=1e-15)
 print(f"Hamiltonian is Hermitian: {hermiticity_check}")
 
 #PARTICLE HOLE SYMMETRY:
@@ -373,11 +373,14 @@ for i in range(1, len(states)):
     energies[i] = energies[i][col_ind]
     states[i] = states[i][:, col_ind]
 
-for i in [4,5, 6,7]:
+plt.figure(figsize=(8,4))
+for i in [4,5,6,7]: #plotting all 8 bands
     plt.plot(k_values, energies[:, i], label=f'Band {i+1}')
 plt.axhline(0, color='k', linestyle='--')
 plt.xlabel('k')
 plt.ylabel('Energy')
+plt.xlim(-np.pi/10, np.pi/10)
+plt.ylim(-0.025, 0.1)
 plt.show()
 
 #doing the same with a shifted mu
@@ -436,9 +439,9 @@ for mu_val in mu_vals:
         print("Found mu value that gives equal spacing between bands at k=0:", mu_val)
         break
 # %%
-Cj = np.array(['cj↑1', 'cj↓1', 'cj↑2', 'c j↓2', 'c†j↑1', 'c†j↓1', 'c†j↑2', 'c†j↓2'])
+Cj = np.array(['cj↑1', 'cj↓1', 'cj↑2', 'cj↓2', 'c†j↑1', 'c†j↓1', 'c†j↑2', 'c†j↓2'])
 Cjdag = np.array(['c†j↑1', 'c†j↓1', 'c†j↑2', 'c†j↓2', 'cj↑1', 'c j↓1', 'cj↑2', 'cj↓2'])
-M = np.real_if_close(sigmay @ rhoy @ tauz)
+M = np.real_if_close(subband_select@tauz)
 print(M)
 
 terms = []
@@ -450,4 +453,50 @@ for i, left_op in enumerate(Cjdag):
             terms.append(f"({coeff}) {left_op}{right_op}")
 
 print(" + ".join(terms) if terms else "0")
+# %%
+#Testing effect of r=1
+
+t = 1.0                 #Hopping amplitude
+alpha = 0           #Spin-orbit
+alpha_prime = 0      #Interband spin-orbit
+mu = -2.01               #Chemical potential
+mu_prime = 1e-2        #Second band chemical potential
+r = 1                 #Reflection coefficient of interfaces
+M = 100                  #Number of sites for left and right
+L = 10                   #Number of sites for the link
+N = 2*M + L             #Total number of sites
+Delta = 2e-3            #Pairing strength
+Bz = 0.0                #Zeeman field
+
+phi_vals = np.linspace(-np.pi, np.pi, 50)
+
+eigenvalues_list = []
+for phi in phi_vals:
+
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #getting out the matrix
+
+    eigenvalues, _ = H.diagonalize()
+
+    #sorting the eigenvalues
+    eigenvalues = np.sort(eigenvalues)
+    #removing the eigenvalues that are negative the gap
+    eigenvalues = eigenvalues[eigenvalues >=0]
+    print(len(eigenvalues))
+    eigenvalues_list.append(eigenvalues)
+
+
+#plotting scatter plott of all eigenvalues at different phi values
+for i, eigenvalues in enumerate(eigenvalues_list):
+    for j, eigenvalue in enumerate(eigenvalues):
+        plt.scatter(phi_vals[i], eigenvalue, color='tab:orange', s=10)
+plt.axhline(Delta, color='tab:blue', linestyle='--')
+plt.xlabel('phi')
+plt.ylabel('Energy')
+plt.xlim(-np.pi, np.pi)
+plt.show()
+
+#checking if the eigenvalues are constant with respect to phi
+eigenvalues_array = np.array(eigenvalues_list)
+eigenvalues_diff = np.max(np.abs(np.diff(eigenvalues_array, axis=0)), axis=0)
+print("Maximum difference between eigenvalues at different phi values:", np.max(eigenvalues_diff))
 # %%

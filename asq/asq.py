@@ -125,7 +125,7 @@ class Hamiltonian:
         self.H = self.create_hamiltonian()
 
     def t_i(self, i):
-        return self.t * (1 - self.r * (int(i == self.M-1) + int(i == self.M+self.L-1))) #explains decreased reflectivity at interfaces
+        return self.t * (1 - self.r * (int(i == self.M-1) + int(i == self.M+self.L-1))) #explains increased reflectivity at interfaces
 
     def Delta_i(self, i):
         if self.M <= i < self.M + self.L:
@@ -304,7 +304,7 @@ class TelegraphNoise:
     '''
     Class that models telegraph noise in qubit system.
     '''
-    def __init__(self, A, Dj, N, Nt, lf, hf, q0, q1):
+    def __init__(self, A, Dj, L, M, Nt, lf, hf, q0, q1):
         '''
         Initialize the class
 
@@ -329,7 +329,8 @@ class TelegraphNoise:
         #Arrays to describe the fluctuators
         self.frequencies = np.array([self.get_frequency() for _ in range(Nt)])  # Random frequencies from 1/f distribution
         self.periods = 1 / self.frequencies # Periods of the fluctuators
-        self.sites = np.random.choice(N, size=Nt, replace=False) # Random and unique sites for fluctuators
+        normal_sites = np.arange(M, M+L, dtype=int) # Normal sites in the wire
+        self.sites = np.random.choice(normal_sites, size=Nt, replace=False) # Random and unique sites for fluctuators
         self.states = np.random.choice([-1, 1], size=Nt) # Random initial states for fluctuators
         self.t = np.zeros(Nt) # Initial times for each fluctuator
         self.next_times = np.random.exponential(self.periods) # Time until next flip for each fluctuator
