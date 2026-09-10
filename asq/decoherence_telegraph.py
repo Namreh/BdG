@@ -1,6 +1,6 @@
 '''
 ---------------------------------------------------------------------------------------------------------------------------------------
-Reproduction of decoherence calculation results found in DOI: https://doi.org/10.1103/PhysRevB.111.045304.
+Reproduction of telegraph noise decoherence calculation results found in DOI: https://doi.org/10.1103/PhysRevB.111.045304.
 Author: Herman Neple
 ---------------------------------------------------------------------------------------------------------------------------------------
 '''
@@ -12,7 +12,7 @@ import scipy as sp
 import matplotlib.pyplot as plt
 plt.style.use('../style.mplstyle')
 from tqdm import tqdm
-from asq import Hamiltonian, TelegraphNoise, tauz, sigmaz, sigmay
+from asq import Hamiltonian, TelegraphNoise, tauz, sigmaz
 from scipy.optimize import curve_fit
 #Defining needed matrices and constants
 etaz = np.array([[1, 0], [0, -1]]) #Pauli matrix in qubit basis space

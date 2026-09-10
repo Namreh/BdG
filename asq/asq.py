@@ -8,6 +8,7 @@ Author: Herman Neple
 #Importing libraries
 import numpy as np
 import scipy as sp
+from functools import reduce
 from scipy.optimize import linear_sum_assignment
 
 #DEFINING NEEDED PAULI MATRICES AND OPERATORS
@@ -201,105 +202,6 @@ class Hamiltonian:
 
         return H
 
-class TLS:
-    '''
-    Two level fluctuator system.
-    '''
-    def __init__(self, f, j, d):
-        '''
-        Initialize the class
-        
-        Parameters:
-            f (float): Frequency of the fluctuator.
-            j (int): Lattice site index of the fluctuator.
-        '''
-
-        self.f = f #Frequency of fluctuation
-        self.period = 1/f #Period of fluctuation
-        self.j = j #Lattice site index of the fluctuator.
-        self.state = np.random.choice([-1, 1]) #Random initial state +-1
-        self.t = 0.0 #Initial time
-        self.d = d #Matrix element difference for the fluctuator
-
-        #Find time until next flip
-        self.next_time = np.random.exponential(self.period)
-
-    def update_state(self, dt):
-        self.t += dt #Update time
-        if self.t >= self.next_time: #TODO: check this stuff
-            self.state *= -1
-            self.next_time = np.random.exponential(self.period) #Find time until next flip
-            self.t = 0.0 #Reset time
-
-class TelegraphNoiseOLD:
-    '''
-    Class that models telegraph noise in qubit system.
-    '''
-    def __init__(self, A, Dj, N, Nt, lf, hf, q0, q1):
-        '''
-        Initialize the class
-
-        Parameters:
-            A (float): Amplitude of the noise.
-            Dj (8x8 matrix): The observable operator for site j.
-            N (int): Total number of lattice sites.
-            Nt (int): Number of fluctuators.
-            lf (float): Lower frequency cutoff in Hz.
-            hf (float): Upper frequency cutoff in Hz.
-            q0 (np.ndarray): State vector for qubit state 0.
-            q1 (np.ndarray): State vector for qubit state 1.
-        '''
-        self.A = A
-        self.Dj = Dj
-        self.Nt = Nt
-        self.lf = lf
-        self.hf = hf
-        self.q0 = q0
-        self.q1 = q1
-
-        self.fluctuators = []
-        for _ in range(Nt):
-            f = self.get_frequency() #random frequency from 1/f distribution
-            j = np.random.randint(0, N) #random site between 0 and N-1
-
-            #ensuring no overlap of fluctuators.
-            while any(fluctuator.j == j for fluctuator in self.fluctuators):
-                j = np.random.randint(0, N)
-
-            q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
-            q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
-            d = (q0j.conj().T @ self.Dj @ q0j - q1j.conj().T @ self.Dj @ q1j)/2 #matrix element difference
-            
-
-            self.fluctuators.append(TLS(f, j, d))#adding a new fluctuator
-
-    def get_frequency(self):
-        '''
-        Function that picks frequency of fluctuator from 1/f distribution with IR and UV cutoffs.
-        '''
-        u = np.random.uniform(0, 1)
-        return self.lf * (self.hf/self.lf)**u
-
-    def update_fluctuators(self, dt):
-        '''
-        Function that updates the states of all fluctuators.
-        
-        Parameters:
-            dt (float): Time step for update.
-        '''
-        for fluctuator in self.fluctuators:
-            fluctuator.update_state(dt)
-
-    def F(self):
-        '''
-        Function that returns the noise strength at time t.
-        '''
-        sum = 0.0
-        for fluctuator in self.fluctuators:
-            sum += fluctuator.state*fluctuator.d
-        return self.A*sum
-
-
 class TelegraphNoise:
     '''
     Class that models telegraph noise in qubit system.
@@ -370,3 +272,166 @@ class TelegraphNoise:
         Function that returns the noise strength at time t.
         '''
         return self.A * np.dot(self.states, self.d)
+
+class SpinBathOperators:
+    def __init__(self, N_I):
+        '''
+        Class that constructs the spin bath operators for N_I nuclear spins.
+        Exists to avoid constructing the operators multiple times for each spin bath system.
+
+        Parameters:
+            N_I (int): Number of nuclear spins in the bath.
+        '''
+        self.N_I = N_I
+        self.Ix = [self.operator_on_hilbert_subspace(paulix, i+1) for i in range(N_I)]
+        self.Iy = [self.operator_on_hilbert_subspace(pauliy, i+1) for i in range(N_I)]
+        self.Iz = [self.operator_on_hilbert_subspace(pauliz, i+1) for i in range(N_I)]
+
+        self.etaz = self.operator_on_hilbert_subspace(pauliz, 0) #qubit operator
+        self.etax = self.operator_on_hilbert_subspace(paulix, 0) #qubit operator
+    
+    def operator_on_hilbert_subspace(self, operator, index):
+        '''
+        Function that gives the correct operator on full Hilbert space.
+
+        Parameters:
+            operator (np.ndarray): The operator to be applied on the subspace.
+            index (int): The index of the subspace where the operator should be applied.
+        Returns:
+            np.array: The operator on the full Hilbert space.
+        '''
+        operator = np.asarray(operator)
+
+        factors = [
+            operator if i == index else pauli0 
+            for i in range(self.N_I + 1)
+        ]
+
+        return reduce(
+            lambda left, right: np.kron(left, right),
+            factors
+        )
+    
+class SpinBathSystem:
+    '''
+    Class that encaptures spin bath system. Consists of N_I nuclear spins coupled to a qubit.
+    '''
+
+    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators=None, rng=None):
+        '''
+        Constructor of SpinBathSystem class.
+
+        Parameters:
+            N_I (int): Number of nuclear spins in the bath.
+            q0 (np.ndarray): State vector for qubit state 0.
+            q1 (np.ndarray): State vector for qubit state 1.
+            E0 (float): Energy of qubit state 0.
+            E1 (float): Energy of qubit state 1.
+            M (int): Number of sites in the superconducting region.
+            L (int): Number of sites in the normal region.
+        '''
+        self.N_I = N_I
+        self.q0 = q0
+        self.q1 = q1
+
+        if rng is None:
+            self.rng = np.random.default_rng()
+        else:
+            self.rng = rng
+
+        self.omegaq = (E1 - E0)/2 #qubit frequency
+        self.omegan = self.rng.normal(omegan, np.sqrt(omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+
+        #Assigning sites to the nuclear spins
+        self.sites = self.rng.choice(np.arange(M, M+L), size=N_I, replace=False) #Random and unique sites for nuclear spins
+
+        #Sampling An for the nuclear spins from normal dist
+        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)
+
+        #Sampling coupling between the nuclear spins
+        self.bn = self.rng.normal(mean_bn, np.sqrt(var_bn), size=(N_I, N_I))
+
+        self.effective_An = np.zeros_like(self.sites, dtype=complex) #Array storing longitudinal noise coupling
+
+        #Calculating the longitudinal noise coupling for each spin
+        for i, j in enumerate(self.sites):
+            q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
+            q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
+            d = (q1j.conj().T @ sigmaz @ q1j - q0j.conj().T @ sigmaz @ q0j)
+            self.effective_An[i] = d
+
+        self.effective_An *= self.An #Multiplying by the sampled An values
+
+        if operators is None:
+            self.operators = SpinBathOperators(N_I)
+        else:
+            self.operators = operators
+
+        self.H = self.construct_hamiltonian()
+
+        #initializing in a superposition of qubit states and nuclear spins randomly rotated
+        self.state = reduce(np.kron, [np.array([1, 1], dtype=complex) / np.sqrt(2)] + [self.random_spin_state() for _ in range(self.N_I)])
+
+        #We expand the state into eigenstates for faster evolution.
+        self.eigenvalues, self.eigenstates = np.linalg.eigh(self.H) #diagonalize once
+
+        #expand in eigenstate basis
+        self.state = self.eigenstates.conj().T @ self.state
+
+        #finding pi pulse in eigenstate basis
+        self.pulse_eigenbasis = self.eigenstates.conj().T @ self.operators.etax @ self.eigenstates
+        
+
+    def random_spin_state(self):
+        cos_theta = self.rng.uniform(-1.0, 1.0)
+        phi = self.rng.uniform(0.0, 2.0 * np.pi)
+
+        return np.array([
+            np.sqrt((1.0 + cos_theta) / 2.0),
+            np.exp(1j * phi) * np.sqrt((1.0 - cos_theta) / 2.0)
+        ], dtype=complex)
+
+    def construct_hamiltonian(self):
+        '''
+        Constructing the Hamiltonian of the qubit and spin bath.
+        The Hamiltonian is defined as in the paper. 
+        Returns a 2^(N_I+1) x 2^(N_I+1) matrix.
+        '''
+        matrix = np.zeros((2**(self.N_I+1), 2**(self.N_I+1)), dtype=complex)
+
+        #adding first the qubit rotation part
+        matrix += self.omegaq * self.operators.etaz
+
+        for i in range(self.N_I):
+            matrix += 0.5 * self.effective_An[i] * self.operators.etaz @ self.operators.Iz[i]
+            matrix += 0.5 * self.omegan[i] * self.operators.Iz[i]
+
+            for j in range(i+1, self.N_I):
+                matrix += 0.25*self.bn[i, j]*(
+                self.operators.Iz[i] @ self.operators.Iz[j] +
+                self.operators.Iy[i] @ self.operators.Iy[j] +
+                self.operators.Ix[i] @ self.operators.Ix[j])
+
+        return matrix
+
+    def evolve_state(self, duration):
+        '''
+        Function that evolves the state for a given duration using the time-evolution operator.
+        
+        Parameters:
+            duration (float): The duration for which to evolve the state.
+        '''
+        self.state *= np.exp(-2j * np.pi * self.eigenvalues * duration) #evolving in eigenstate basis
+
+    def pi_rotation(self):
+        '''
+        Function that applies a pi rotation to the qubit state.
+        '''
+        self.state = self.pulse_eigenbasis @ self.state #applying pi pulse in eigenstate basis
+
+    def get_off_diagonal(self):
+        original_state = self.eigenstates @ self.state #transforming back to original basis
+        qubit_state = original_state.reshape(2, 2**self.N_I)
+
+        return np.sum(qubit_state[0, :] * np.conj(qubit_state[1, :])) #returning the off-diagonal element of the density matrix
+# %%
