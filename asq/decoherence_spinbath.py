@@ -10,7 +10,7 @@ import scipy as sp
 import matplotlib.pyplot as plt
 plt.style.use('../style.mplstyle')
 from tqdm import tqdm
-from asq import Hamiltonian, SpinBathSystem, SpinBathOperators
+from asq import Hamiltonian, SpinBathSystem, SpinBathOperators, sigmaz, tauz
 from scipy.optimize import curve_fit
 rng = np.random.default_rng(42) #for reproducibility
 
@@ -26,9 +26,9 @@ def find_T2(tau_values, rho_01_average):
 
     return T2
 
-def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators):
-    end_time = 1e-6
-    steps = 100
+def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators, rng=rng, long_range=False):
+    end_time = 1e-7
+    steps = 200
     dt = end_time / steps
 
     #time values corresponding to ending at 1e-6 seconds with 500 steps
@@ -36,9 +36,13 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     #Ramsey experiment first
     rho_01_ramsey = np.zeros(steps+1, dtype=np.complex128)
     rho_01_ramsey[0] = 0.5 * 20 #initial value of the off-diagonal element
-    for _ in tqdm(range(20)):
+    for _ in range(20):
         #create spin bath system
-        system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
+        if not long_range:
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
+
+        else:
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
 
         #evaluate system, speeds up by not considering all time steps.
         for i in range(steps):
@@ -55,13 +59,12 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     tau_values = np.linspace(0, end_time, steps)
     rho_01_hahn = np.zeros(len(tau_values), dtype=np.complex128)
     rho_01_hahn[0] = 0.5 *20 #initial value of the off-diagonal element
-    for _ in tqdm(range(20)):
+    for _ in range(20):
         #create spin bath system
         system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
         initial_state = system.state.copy() #save initial state
 
         for i, tau in enumerate(tau_values[1:]):
-            print(tau)
             system.evolve_state(tau/2) #evolve first tau/2
 
             system.pi_rotation() #apply pi pulse
@@ -70,7 +73,7 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
 
             #finding off-diagonal element of the density matrix
             rho_01_hahn[i+1] += system.get_off_diagonal()
-
+            
             system.state = initial_state.copy() #reset state for next tau
             
     rho_01_hahn = rho_01_hahn / 20 #average over 20 runs
@@ -78,13 +81,13 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     #find T2 from the Hahn echo experiment
     T2E = find_T2(tau_values, rho_01_hahn)
 
-    #plotting the evolution of the off-diagonal element of the density matrix for both experiments
-    plt.figure(figsize=(8, 4))
+    #plot off diagonal
+    plt.figure(figsize=(6, 4))
     plt.plot(t_vals, np.abs(rho_01_ramsey), label='Ramsey')
-    plt.plot(tau_values, np.abs(rho_01_hahn), label='Hahn Echo')
+    plt.plot(tau_values, np.abs(rho_01_hahn), label='Hahn echo')
     plt.xlabel('Time [s]')
     plt.ylabel(r'$|\rho_{01}|$')
-    plt.title('Evolution of off-diagonal element of density matrix')
+    plt.title(f'Off-diagonal element of density matrix, N_I={N_I}')
     plt.legend()
     plt.grid()
     plt.show()
@@ -96,21 +99,24 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
 Testing spin bath implementation
 '''
 
-t = 1                   #Hopping units 50THz as pairing should be 50GHz
-Delta = 1e-3*t          #Pairing strength 
-mu = -2.01*t            #Chemical potential
-r = 0.05
-L = 69
-M = 500
-N = 2*M + L
+#DEFINING THE REALISTIC PARAMETERS
+from experiment_match import realistic_parameters
+
+t = realistic_parameters['t']
+Delta = realistic_parameters['Delta']      
+mu = realistic_parameters['mu']
+r = realistic_parameters['r']
+L = realistic_parameters['L']
+M = realistic_parameters['M']
+N = realistic_parameters['N']
+Bz70mT = realistic_parameters['Bz70mT'] #This is 70mT in the paper.
 
 phi = 0
-Bz = 8e-4*t #should correspond to 70mT
+Bz = Bz70mT
 
-#assuming the above expressions are correct. The below values are said to be approx
-alpha = 0.05797102*t     #Spin-orbit approx!
-alpha_prime = 0.00896*t    #Interband spin-orbit approx!
-mu_prime = 0.001*t
+alpha = realistic_parameters['alpha']               #Spin-orbit approx!
+alpha_prime = realistic_parameters['alpha_prime']   #Interband spin-orbit approx!
+mu_prime = realistic_parameters['mu_prime']         #Interband chemical potential
 
 H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
 
@@ -129,8 +135,8 @@ eigenstates = eigenstates[:, keep]
 
 q0 = eigenstates[:, 0]
 q1 = eigenstates[:, 1]
-E0 = eigenvalues[0]*10e12 #Hz
-E1 = eigenvalues[1]*10e12 #Hz
+E0 = eigenvalues[0]*50e12 #Hz
+E1 = eigenvalues[1]*50e12 #Hz
 
 print(f"Qubit energy splitting: {(E1-E0)/2:.3e} Hz")
 
@@ -138,7 +144,7 @@ mean_An = 4e9 #4 GHz
 var_An = 4e9 #4 GHz
 mean_bn = 4e9 #4 GHz
 var_bn = 2e9 #2 GHz
-omegan = 1e9 #1 GHz
+omegan = 4e12 #1 GHz
 
 #create operators for the spin bath, saves computation
 operators = SpinBathOperators(N_I=7)
@@ -146,4 +152,292 @@ operators = SpinBathOperators(N_I=7)
 T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
 print(f"T2 from Ramsey experiment: {T2R:.3e} s")
 print(f"T2 from Hahn echo experiment: {T2E:.3e} s")
+# %%
+'''
+---------------------------------------------------
+UNDER HERE WE REPRODUCE FIGURE 11 FROM THE PAPER.
+---------------------------------------------------
+
+
+Varying first Bz to see how T2 changes
+'''
+
+phi = -np.pi/2
+Bz_values = np.linspace(0, Bz70mT, 20)
+
+T2R_values_Bz_short = []
+T2E_values_Bz_short = []
+T2R_values_Bz_long = []
+T2E_values_Bz_long = []
+for Bz in tqdm(Bz_values):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    T2R_values_Bz_short.append(T2R)
+    T2E_values_Bz_short.append(T2E)
+
+    #doing exactly the same for long range
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, long_range=True)
+    T2R_values_Bz_long.append(T2R)
+    T2E_values_Bz_long.append(T2E)
+
+Bz = Bz70mT #This is 17mT in the paper.
+phi_values = np.linspace(-np.pi, np.pi, 20)
+
+T2R_values_phi_short = []
+T2E_values_phi_short = []
+T2R_values_phi_long = []
+T2E_values_phi_long = []
+for phi in tqdm(phi_values):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    
+    T2R_values_phi_short.append(T2R)
+    T2E_values_phi_short.append(T2E)
+
+    #doing exactly the same for long range
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, long_range=True)
+    T2R_values_phi_long.append(T2R)
+    T2E_values_phi_long.append(T2E)
+
+# %%
+'''
+Plotting figure 11 from the paper.
+'''
+inverse_T2R_values_Bz_short = 1/np.array(T2R_values_Bz_short) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2E_values_Bz_short = 1/np.array(T2E_values_Bz_short) * 1e-9
+inverse_T2R_values_Bz_long = 1/np.array(T2R_values_Bz_long) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2E_values_Bz_long = 1/np.array(T2E_values_Bz_long) * 1e-9
+inverse_T2R_values_phi_short = 1/np.array(T2R_values_phi_short) * 1e-9
+inverse_T2E_values_phi_short = 1/np.array(T2E_values_phi_short) * 1e-9
+inverse_T2R_values_phi_long = 1/np.array(T2R_values_phi_long) * 1e-9
+inverse_T2E_values_phi_long = 1/np.array(T2E_values_phi_long) * 1e-9
+#Want a 1x2 figure with the first plot being T2 vs Bz and the second plot being T2 vs phi
+fig, axs = plt.subplots(1, 2, figsize=(12, 5), sharey=True, tight_layout=True)
+axs[0].plot(Bz_values, inverse_T2R_values_Bz_short, color='tab:blue', linestyle='-')
+axs[0].plot(Bz_values, inverse_T2E_values_Bz_short, color='tab:orange', linestyle='-')
+axs[0].plot(Bz_values, inverse_T2R_values_Bz_long, color='tab:blue', linestyle='--')
+axs[0].plot(Bz_values, inverse_T2E_values_Bz_long, color='tab:orange', linestyle='--')
+axs[0].set_xlabel(r'$B_z$')
+axs[0].set_ylabel(r'$1/T_2\ [ns^{-1}]$')
+axs[0].grid()
+axs[1].plot(phi_values, inverse_T2R_values_phi_short, color='tab:blue', linestyle='-')
+axs[1].plot(phi_values, inverse_T2E_values_phi_short, color='tab:orange', linestyle='-')
+axs[1].plot(phi_values, inverse_T2R_values_phi_long, color='tab:blue', linestyle='--')
+axs[1].plot(phi_values, inverse_T2E_values_phi_long, color='tab:orange', linestyle='--')
+axs[1].set_xlabel(r'$\phi$')
+axs[1].grid()
+plt.show()
+# %%
+'''
+---------------------------------------------------------------------------
+Reproducing figure 12 from the paper. Here we vary the chemical potential.
+---------------------------------------------------------------------------
+'''
+from scipy.constants import electron_volt as eV
+from scipy.constants import h
+t_conversion = (eV/h)/(50e12) #50 meV in Joules
+min_mu = -4.5e-3*t_conversion
+max_mu = 3e-3*t_conversion
+dmu_values = np.linspace(min_mu, max_mu, 150) #value of mu + 2t
+mu_values = dmu_values - 2*t #values for mu
+
+Bz = 0
+phi = -np.pi/2
+
+eigenvalues_Bz0 = []
+eigenvalues_Bz70mT = []
+T2R_Bz0 = []
+T2E_Bz0 = []
+T2R_Bz70mT = []
+T2E_Bz70mT = []
+spin_diff_Bz0 = []
+spin_diff_Bz70mT = []
+for mu in tqdm(mu_values):
+
+    #first for Bz = 0 and phi = -pi/2
+    Bz = 0
+    phi = -np.pi/2
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #removing negative eigenvalues and sorting
+    which = eigenvalues >= 0
+    eigenvalues = eigenvalues[which]
+    eigenstates = eigenstates[:, which]
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    eigenvalues_Bz0.append(eigenvalues)
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+
+    T2R_Bz0.append(T2R)
+    T2E_Bz0.append(T2E)
+
+    #Calculating difference in charge and spin between the two states
+    site_states_0 = q0.reshape(N, 8)
+    site_states_1 = q1.reshape(N, 8)
+    spin_exp_0 = np.real(np.einsum('si,ij,sj->s', site_states_0.conj(), sigmaz@tauz, site_states_0))
+    spin_exp_1 = np.real(np.einsum('si,ij,sj->s', site_states_1.conj(), sigmaz@tauz, site_states_1))
+    spin_diff = np.linalg.norm(spin_exp_1 - spin_exp_0) #as in paper
+    spin_diff_Bz0.append(spin_diff)
+
+    Bz = Bz70mT
+    phi = 0
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000)
+    #removing negative eigenvalues and sorting
+    which = eigenvalues >= 0
+    eigenvalues = eigenvalues[which]
+    eigenstates = eigenstates[:, which]
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    eigenvalues_Bz70mT.append(eigenvalues)
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+
+    T2R_Bz70mT.append(T2R)
+    T2E_Bz70mT.append(T2E)
+
+    #Calculating difference in charge and spin between the two states
+    spin_diff = 0
+    for site in range(N): #loop over sites
+        site_state_0 = q0[8*site:8*(site+1)]
+        site_state_1 = q1[8*site:8*(site+1)]
+        spin_exp_0 = np.real(np.vdot(site_state_0, sigmaz @ tauz @ site_state_0))
+        spin_exp_1 = np.real(np.vdot(site_state_1, sigmaz @ tauz @ site_state_1))
+
+        spin_diff += (spin_exp_1 - spin_exp_0)**2
+
+    spin_diff = np.sqrt(spin_diff) #as in paper
+    spin_diff_Bz70mT.append(spin_diff)
+
+#%%
+'''
+Plotting figure 12 from the paper.
+2x1 plot with above plot being the energy spectrum and below the plot is T2 values. Shared x-axis
+'''
+
+#list of 6 tab:colors to use for energy spectrum
+colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple', 'tab:brown']
+
+fig, axs = plt.subplots(2, 1, figsize=(6, 8), sharex=True, tight_layout=True)
+
+#plotting first the energy spectrum
+eigenvalues_Bz0_arr = np.array(eigenvalues_Bz0).T
+eigenvalues_Bz70mT_arr = np.array(eigenvalues_Bz70mT).T
+for i in range(eigenvalues_Bz0_arr.shape[0]):
+    axs[0].plot(mu_values, eigenvalues_Bz0_arr[i], color=colors[i], linestyle='--')
+    axs[0].plot(mu_values, eigenvalues_Bz70mT_arr[i], color=colors[i], linestyle='-')
+#adding a horizontal line at Delta
+axs[0].axhline(y=Delta, color='tab:pink', linestyle='--')
+axs[0].set_ylabel(r'$E$')
+axs[0].set_ylim(bottom=0, top=0.0012)
+axs[0].set_yticks([0, Delta], [r'$0$', r'$\Delta$'])
+spin_diff_Bz0 = np.array(spin_diff_Bz0)
+spin_diff_Bz70mT = np.array(spin_diff_Bz70mT)
+#plotting the T2 values with the spin differences as a line scaled with the max T2 value
+axs[1].plot(mu_values, spin_diff_Bz0*3, color='tab:blue', linestyle='--')
+axs[1].plot(mu_values, spin_diff_Bz70mT*3, color='tab:blue', linestyle='-')
+axs[1].scatter(mu_values, 1/np.array(T2R_Bz0) * 1e-9, edgecolors='tab:blue', marker='o', facecolors='none')
+axs[1].scatter(mu_values, 1/np.array(T2E_Bz0) * 1e-9, edgecolors='tab:orange', marker='s', facecolors='none')
+axs[1].scatter(mu_values, 1/np.array(T2R_Bz70mT) * 1e-9, edgecolors='tab:blue', marker='o', facecolors='tab:blue')
+axs[1].scatter(mu_values, 1/np.array(T2E_Bz70mT) * 1e-9, edgecolors='tab:orange', marker='s', facecolors='tab:orange')
+axs[1].set_ylabel(r'$1/T_2\ [ns^{-1}]$')
+axs[1].set_ylim(bottom=0, top=0.6)
+plt.xlabel(r'$\mu + 2t\ [meV]$')
+plt.xticks([mu_values[0], -2*t, mu_values[-1]], [r'$-4.5$', r'$0$', r'$3.0$'])
+plt.xlim(left=mu_values[0], right=mu_values[-1])
+plt.show()
+
 # %%

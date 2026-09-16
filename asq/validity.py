@@ -339,15 +339,15 @@ print("Maximum error:", error)
 
 #Defining parameters as fig 2 in the paper for reproducing
 t = 1.0                 #Hopping amplitude
-alpha = 1e-1            #Spin-orbit
-alpha_prime = 1e-2      #Interband spin-orbit
-mu = -2.01               #Chemical potential
-mu_prime = 1e-2         #Second band chemical potential
+alpha = 0.057971014492753624            #Spin-orbit
+alpha_prime = 0.008961702723517468      #Interband spin-orbit
+mu = -2.01              #Chemical potential
+mu_prime = 0.012438064777680351         #Second band chemical potential
 Delta = 2e-3            #Pairing strength
-Bz = 0.0                #Zeeman field
+Bz = 0#2e-4                #Zeeman field
 
 def Hk(k):
-    return (2*t*np.cos(k)+mu)*tauz + 2*alpha*np.sin(k)*sigmaz + mu_prime*subband_select@tauz + alpha_prime*sigmay@tauz@rhoy
+    return (2*t*np.cos(k)+mu)*tauz + 2*alpha*np.sin(k)*sigmaz + mu_prime*subband_select@tauz + alpha_prime*sigmay@tauz@rhoy + Bz*sigmaz@tauz
 
 k_values = np.linspace(-np.pi/10, np.pi/10, 5000)
 
@@ -421,21 +421,20 @@ print("Energy difference between the two mu values is constant across k values:"
 # %%
 #Finding the value of mu that gives same equal spacing between bands at k = 0.0
 t = 1.0                 #Hopping amplitude
-alpha = 1e-1            #Spin-orbit
-alpha_prime = 1e-2      #Interband spin-orbit
-mu = -2.032               #Chemical potential
-mu_prime = 1e-2         #Second band chemical potential
+alpha = 0.057971014492753624            #Spin-orbit
+alpha_prime = 0.008961702723517468      #Interband spin-orbit
+mu_prime = 0.012438064777680351        #Second band chemical potential
 Delta = 2e-3            #Pairing strength
 Bz = 0.0                #Zeeman field
 k = 0.0
 H0 = Hk(k)
-mu_vals = np.linspace(-2.1, -1.8, 20000)
+mu_vals = np.linspace(-2.1, -1.8, 200000)
 for mu_val in mu_vals:
     mu = mu_val
     H0 = Hk(k)
     eigenvalues, _ = np.linalg.eigh(H0)
     #checking if the all eight eigenvalues have same magnitude within a tolerance of 1e-4
-    if np.all(np.abs(np.diff(np.sort(np.abs(eigenvalues)))) < 1e-4):
+    if np.all(np.abs(np.diff(np.sort(np.abs(eigenvalues)))) < 1e-6):
         print("Found mu value that gives equal spacing between bands at k=0:", mu_val)
         break
 # %%

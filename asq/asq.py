@@ -232,7 +232,7 @@ class TelegraphNoise:
         self.frequencies = np.array([self.get_frequency() for _ in range(Nt)])  # Random frequencies from 1/f distribution
         self.periods = 1 / self.frequencies # Periods of the fluctuators
         normal_sites = np.arange(M, M+L, dtype=int) # Normal sites in the wire
-        self.sites = np.random.choice(normal_sites, size=Nt, replace=False) # Random and unique sites for fluctuators
+        self.sites = np.random.choice(2*M + L, size=Nt, replace=False) # Random and unique sites for fluctuators
         self.states = np.random.choice([-1, 1], size=Nt) # Random initial states for fluctuators
         self.t = np.zeros(Nt) # Initial times for each fluctuator
         self.next_times = np.random.exponential(self.periods) # Time until next flip for each fluctuator
@@ -329,6 +329,13 @@ class SpinBathSystem:
             E1 (float): Energy of qubit state 1.
             M (int): Number of sites in the superconducting region.
             L (int): Number of sites in the normal region.
+            mean_An (float): Mean value of the longitudinal noise coupling.
+            var_An (float): Variance of the longitudinal noise coupling.
+            mean_bn (float): Mean value of the nuclear spin coupling.
+            var_bn (float): Variance of the nuclear spin coupling.
+            omegan (float): Mean value of the nuclear spin frequencies.
+            operators (SpinBathOperators): Precomputed spin bath operators. If None, they will be computed.
+            rng (np.random.Generator): Random number generator. If None, a new one will be created.
         '''
         self.N_I = N_I
         self.q0 = q0
@@ -340,7 +347,7 @@ class SpinBathSystem:
             self.rng = rng
 
         self.omegaq = (E1 - E0)/2 #qubit frequency
-        self.omegan = self.rng.normal(omegan, np.sqrt(omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+        self.omegan = self.rng.normal(omegan, 1.0/omegan, size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
 
         #Assigning sites to the nuclear spins
         self.sites = self.rng.choice(np.arange(M, M+L), size=N_I, replace=False) #Random and unique sites for nuclear spins
@@ -357,7 +364,7 @@ class SpinBathSystem:
         for i, j in enumerate(self.sites):
             q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
             q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
-            d = (q1j.conj().T @ sigmaz @ q1j - q0j.conj().T @ sigmaz @ q0j)
+            d = (q1j.conj().T @ sigmaz@tauz @ q1j - q0j.conj().T @ sigmaz@tauz @ q0j)
             self.effective_An[i] = d
 
         self.effective_An *= self.An #Multiplying by the sampled An values
@@ -434,4 +441,106 @@ class SpinBathSystem:
         qubit_state = original_state.reshape(2, 2**self.N_I)
 
         return np.sum(qubit_state[0, :] * np.conj(qubit_state[1, :])) #returning the off-diagonal element of the density matrix
+
+class LongRangeSpinBathSystem(SpinBathSystem):
+    '''
+    Class inheriting from SpinBathSystem that makes the nuclear spin coupling interact with the system at all sites in the normal region.
+    
+    '''
+    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators=None, rng=None):
+        '''
+        Constructor of SpinBathSystem class.
+
+        Parameters:
+            N_I (int): Number of nuclear spins in the bath.
+            q0 (np.ndarray): State vector for qubit state 0.
+            q1 (np.ndarray): State vector for qubit state 1.
+            E0 (float): Energy of qubit state 0.
+            E1 (float): Energy of qubit state 1.
+            M (int): Number of sites in the superconducting region.
+            L (int): Number of sites in the normal region.
+            mean_An (float): Mean value of the longitudinal noise coupling.
+            var_An (float): Variance of the longitudinal noise coupling.
+            mean_bn (float): Mean value of the nuclear spin coupling.
+            var_bn (float): Variance of the nuclear spin coupling.
+            omegan (float): Mean value of the nuclear spin frequencies.
+            operators (SpinBathOperators): Precomputed spin bath operators. If None, they will be computed.
+            rng (np.random.Generator): Random number generator. If None, a new one will be created.
+        '''
+        #most of this is exactly as the parent class, but we will change what couplings need to be computed
+        self.N_I = N_I
+        self.q0 = q0
+        self.q1 = q1
+
+        if rng is None:
+            self.rng = np.random.default_rng()
+        else:
+            self.rng = rng
+
+        self.omegaq = (E1 - E0)/2 #qubit frequency
+        self.omegan = self.rng.normal(omegan, 1.0/np.sqrt(omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+
+        #Sampling An for the nuclear spins from normal dist
+        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)
+
+        #Sampling coupling between the nuclear spins
+        self.bn = self.rng.normal(mean_bn, np.sqrt(var_bn), size=(N_I, N_I))
+
+        self.effective_An = np.zeros(N_I, dtype=complex) #Array storing longitudinal noise coupling
+
+        self.normal_sites = np.arange(M, M+L, dtype=int) #Normal sites in the wire
+        self.couplings = np.zeros(M, dtype=complex) #Array for storing the spin projection for each site in the normal region
+
+        #Calculating the longitudinal noise coupling for each spin
+        for i, j in enumerate(self.normal_sites):
+            q0j = q0[8*j:8*(j+1)] #Extracting the 8x1 block for state 0 at site j
+            q1j = q1[8*j:8*(j+1)] #Extracting the 8x1 block for state 1 at site j
+            d = (q1j.conj().T @ sigmaz@tauz @ q1j - q0j.conj().T @ sigmaz@tauz @ q0j)
+            self.couplings[i] = d
+
+        #we only need the sum over the couplings in the normal region. Making the array into a constant
+        self.couplings = np.sum(self.couplings)
+
+        if operators is None:
+            self.operators = SpinBathOperators(N_I)
+        else:
+            self.operators = operators
+
+        self.H = self.construct_hamiltonian()
+
+        #initializing in a superposition of qubit states and nuclear spins randomly rotated
+        self.state = reduce(np.kron, [np.array([1, 1], dtype=complex) / np.sqrt(2)] + [self.random_spin_state() for _ in range(self.N_I)])
+
+        #We expand the state into eigenstates for faster evolution.
+        self.eigenvalues, self.eigenstates = np.linalg.eigh(self.H) #diagonalize once
+
+        #expand in eigenstate basis
+        self.state = self.eigenstates.conj().T @ self.state
+
+        #finding pi pulse in eigenstate basis
+        self.pulse_eigenbasis = self.eigenstates.conj().T @ self.operators.etax @ self.eigenstates
+
+    def construct_hamiltonian(self):
+        '''
+        Constructing the Hamiltonian of the qubit and spin bath.
+        The Hamiltonian is defined as in the paper except for an extra sum making all spins interact with all sites. 
+        Returns a 2^(N_I+1) x 2^(N_I+1) matrix.
+        '''
+        matrix = np.zeros((2**(self.N_I+1), 2**(self.N_I+1)), dtype=complex)
+
+        #adding first the qubit rotation part
+        matrix += self.omegaq * self.operators.etaz
+
+        for i in range(self.N_I):
+            matrix += 0.5 * self.An[i] * self.couplings * self.operators.etaz @ self.operators.Iz[i] #qubit coupling to nuclear spin
+            matrix += 0.5 * self.omegan[i] * self.operators.Iz[i] #nuclear spin frequency term
+
+            for j in range(i+1, self.N_I): #nuclear spin-spin interaction
+                matrix += 0.25*self.bn[i, j]*(
+                self.operators.Iz[i] @ self.operators.Iz[j] +
+                self.operators.Iy[i] @ self.operators.Iy[j] +
+                self.operators.Ix[i] @ self.operators.Ix[j])
+
+        return matrix
+        
 # %%
