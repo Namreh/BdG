@@ -317,7 +317,7 @@ class SpinBathSystem:
     Class that encaptures spin bath system. Consists of N_I nuclear spins coupled to a qubit.
     '''
 
-    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators=None, rng=None):
+    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators=None, rng=None):
         '''
         Constructor of SpinBathSystem class.
 
@@ -333,7 +333,8 @@ class SpinBathSystem:
             var_An (float): Variance of the longitudinal noise coupling.
             mean_bn (float): Mean value of the nuclear spin coupling.
             var_bn (float): Variance of the nuclear spin coupling.
-            omegan (float): Mean value of the nuclear spin frequencies.
+            mean_omegan (float): Mean value of the nuclear spin frequencies.
+            var_omegan (float): Variance of the nuclear spin frequencies.
             operators (SpinBathOperators): Precomputed spin bath operators. If None, they will be computed.
             rng (np.random.Generator): Random number generator. If None, a new one will be created.
         '''
@@ -347,7 +348,7 @@ class SpinBathSystem:
             self.rng = rng
 
         self.omegaq = (E1 - E0)/2 #qubit frequency
-        self.omegan = self.rng.normal(omegan, 1.0/omegan, size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+        self.omegan = self.rng.normal(mean_omegan, np.sqrt(var_omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
 
         #Assigning sites to the nuclear spins
         self.sites = self.rng.choice(np.arange(M, M+L), size=N_I, replace=False) #Random and unique sites for nuclear spins
@@ -447,7 +448,7 @@ class LongRangeSpinBathSystem(SpinBathSystem):
     Class inheriting from SpinBathSystem that makes the nuclear spin coupling interact with the system at all sites in the normal region.
     
     '''
-    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators=None, rng=None):
+    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators=None, rng=None):
         '''
         Constructor of SpinBathSystem class.
 
@@ -463,7 +464,8 @@ class LongRangeSpinBathSystem(SpinBathSystem):
             var_An (float): Variance of the longitudinal noise coupling.
             mean_bn (float): Mean value of the nuclear spin coupling.
             var_bn (float): Variance of the nuclear spin coupling.
-            omegan (float): Mean value of the nuclear spin frequencies.
+            mean_omegan (float): Mean value of the nuclear spin frequencies.
+            var_omegan (float): Variance of the nuclear spin frequencies.
             operators (SpinBathOperators): Precomputed spin bath operators. If None, they will be computed.
             rng (np.random.Generator): Random number generator. If None, a new one will be created.
         '''
@@ -478,10 +480,10 @@ class LongRangeSpinBathSystem(SpinBathSystem):
             self.rng = rng
 
         self.omegaq = (E1 - E0)/2 #qubit frequency
-        self.omegan = self.rng.normal(omegan, 1.0/np.sqrt(omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+        self.omegan = self.rng.normal(mean_omegan, np.sqrt(var_omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
 
         #Sampling An for the nuclear spins from normal dist
-        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)
+        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)/L
 
         #Sampling coupling between the nuclear spins
         self.bn = self.rng.normal(mean_bn, np.sqrt(var_bn), size=(N_I, N_I))

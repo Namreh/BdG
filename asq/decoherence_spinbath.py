@@ -6,11 +6,10 @@ Author: Herman Neple
 '''
 #%%
 import numpy as np
-import scipy as sp
 import matplotlib.pyplot as plt
 plt.style.use('../style.mplstyle')
 from tqdm import tqdm
-from asq import Hamiltonian, SpinBathSystem, SpinBathOperators, sigmaz, tauz
+from asq import LongRangeSpinBathSystem, Hamiltonian, SpinBathSystem, SpinBathOperators, sigmaz, tauz
 from scipy.optimize import curve_fit
 rng = np.random.default_rng(42) #for reproducibility
 
@@ -26,7 +25,7 @@ def find_T2(tau_values, rho_01_average):
 
     return T2
 
-def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, omegan, operators, rng=rng, long_range=False):
+def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators, rng=rng, long_range=False):
     end_time = 1e-7
     steps = 200
     dt = end_time / steps
@@ -39,10 +38,10 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     for _ in range(20):
         #create spin bath system
         if not long_range:
-            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
 
         else:
-            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
+            system = LongRangeSpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
 
         #evaluate system, speeds up by not considering all time steps.
         for i in range(steps):
@@ -58,10 +57,14 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     #Hahn echo experiment
     tau_values = np.linspace(0, end_time, steps)
     rho_01_hahn = np.zeros(len(tau_values), dtype=np.complex128)
-    rho_01_hahn[0] = 0.5 *20 #initial value of the off-diagonal element
+    rho_01_hahn[0] = 0.5 * 20 #initial value of the off-diagonal element
     for _ in range(20):
         #create spin bath system
-        system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, rng=rng)
+        if not long_range:
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
+        else:
+            system = LongRangeSpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
+            
         initial_state = system.state.copy() #save initial state
 
         for i, tau in enumerate(tau_values[1:]):
@@ -80,17 +83,6 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
 
     #find T2 from the Hahn echo experiment
     T2E = find_T2(tau_values, rho_01_hahn)
-
-    #plot off diagonal
-    plt.figure(figsize=(6, 4))
-    plt.plot(t_vals, np.abs(rho_01_ramsey), label='Ramsey')
-    plt.plot(tau_values, np.abs(rho_01_hahn), label='Hahn echo')
-    plt.xlabel('Time [s]')
-    plt.ylabel(r'$|\rho_{01}|$')
-    plt.title(f'Off-diagonal element of density matrix, N_I={N_I}')
-    plt.legend()
-    plt.grid()
-    plt.show()
 
     return T2R, T2E
 
@@ -143,13 +135,14 @@ print(f"Qubit energy splitting: {(E1-E0)/2:.3e} Hz")
 mean_An = 4e9 #4 GHz
 var_An = 4e9 #4 GHz
 mean_bn = 4e9 #4 GHz
-var_bn = 2e9 #2 GHz
-omegan = 4e12 #1 GHz
+var_bn = 2e9 #4 GHz
+mean_omegan = 1e9 #1 GHz
+var_omegan = 5e8 #1 GHz
 
 #create operators for the spin bath, saves computation
 operators = SpinBathOperators(N_I=7)
 
-T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan,operators=operators)
 print(f"T2 from Ramsey experiment: {T2R:.3e} s")
 print(f"T2 from Hahn echo experiment: {T2E:.3e} s")
 # %%
@@ -189,7 +182,7 @@ for Bz in tqdm(Bz_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
     T2R_values_Bz_short.append(T2R)
     T2E_values_Bz_short.append(T2E)
 
@@ -213,7 +206,7 @@ for Bz in tqdm(Bz_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, long_range=True)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
     T2R_values_Bz_long.append(T2R)
     T2E_values_Bz_long.append(T2E)
 
@@ -245,7 +238,7 @@ for phi in tqdm(phi_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
     
     T2R_values_phi_short.append(T2R)
     T2E_values_phi_short.append(T2E)
@@ -270,7 +263,7 @@ for phi in tqdm(phi_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators, long_range=True)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
     T2R_values_phi_long.append(T2R)
     T2E_values_phi_long.append(T2E)
 
@@ -301,6 +294,7 @@ axs[1].plot(phi_values, inverse_T2R_values_phi_long, color='tab:blue', linestyle
 axs[1].plot(phi_values, inverse_T2E_values_phi_long, color='tab:orange', linestyle='--')
 axs[1].set_xlabel(r'$\phi$')
 axs[1].grid()
+plt.ylim(bottom=0, top=0.2)
 plt.show()
 # %%
 '''
@@ -351,7 +345,7 @@ for mu in tqdm(mu_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
 
     T2R_Bz0.append(T2R)
     T2E_Bz0.append(T2E)
@@ -384,7 +378,7 @@ for mu in tqdm(mu_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, omegan=omegan, operators=operators)
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
 
     T2R_Bz70mT.append(T2R)
     T2E_Bz70mT.append(T2E)
@@ -440,4 +434,78 @@ plt.xticks([mu_values[0], -2*t, mu_values[-1]], [r'$-4.5$', r'$0$', r'$3.0$'])
 plt.xlim(left=mu_values[0], right=mu_values[-1])
 plt.show()
 
+# %%
+'''
+Calculating a measure of commutativity between bath evolution and qubit coupling.
+'''
+R_vals = []
+omega_n_vals = np.logspace(-3, 12, 100)
+for omegan in omega_n_vals:
+    mu = realistic_parameters['mu']
+    phi = -np.pi/2
+    Bz = 0 #Bz70mT
+
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000)
+
+    #sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #remove negative eigenvalues and states
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    #pick out qubit states
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0] #Hz
+    E1 = eigenvalues[1] #Hz
+
+    #Parameters for the spin bath
+    mean_An = 4e9 #4 GHz
+    var_An = (4e9) #4 GHz
+    mean_bn = 4e10 #4 GHz
+    var_bn = (2e9) #2 GHz
+    var_omegan = 0.25*omegan #1 GHz
+
+    system = SpinBathSystem(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=omegan, var_omegan=var_omegan, operators=operators)
+
+    mean_effective_An = np.mean(system.effective_An)
+
+    #system.effective_An = np.full_like(system.effective_An, mean_effective_An)
+
+    #defining Hb hamiltonian 
+    Hb = np.zeros((2**8, 2**8), dtype=np.complex128)
+    #Defining V Hamiltonian
+    V = np.zeros((2**8, 2**8), dtype=np.complex128)
+
+    for i in range(7):
+        V += system.effective_An[i]*operators.etaz @ operators.Iz[i]
+        Hb += system.omegan[i]*system.operators.Iz[i]
+        for j in range(i+1, 7):
+            Hb += system.bn[i,j]*(
+                operators.Iz[i] @ operators.Iz[j]+
+                operators.Ix[i] @ operators.Ix[j]+
+                operators.Iy[i] @ operators.Iy[j]
+            )
+
+    #calculating R
+    commutator = Hb @ V - V @ Hb
+    R = np.sqrt((commutator.conj().T @ commutator).trace())/(np.sqrt((Hb.conj().T @ Hb).trace())*np.sqrt((V.conj().T @ V).trace()))
+    R_vals.append(R)
+
+#plotting the results
+
+plt.plot(omega_n_vals, R_vals)
+plt.xscale("log")
+plt.ylabel("R")
+plt.xlabel("omega_n")
+plt.show()
+
+#printing the maximum R
+print(f"Maximum R: {np.max(R_vals):.3e} at omega_n = {omega_n_vals[np.argmax(R_vals)]:.3e}")
 # %%
