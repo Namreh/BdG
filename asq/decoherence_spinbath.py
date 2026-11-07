@@ -11,24 +11,48 @@ plt.style.use('../style.mplstyle')
 from tqdm import tqdm
 from asq import LongRangeSpinBathSystem, Hamiltonian, SpinBathSystem, SpinBathOperators, sigmaz, tauz
 from scipy.optimize import curve_fit
-rng = np.random.default_rng(42) #for reproducibility
 
 #Defining helper functions
 
-#Exponential to fit
-def exp_decay(t, T2, k, eps, lam): #following form in paper
-    return eps*np.exp(-(t/T2)**k) + lam
+#Exponential to fit, with eps fixed to the known start value 0.5 and t in ns
+def exp_decay(t, T2, k, lam): #following form in paper
+    return 0.5*np.exp(-(t/T2)**k) + lam
+ 
+def find_T2(tau_values, rho_01_average, floor=0.1, min_points=6):
+    t = tau_values*1e9 #fitting in ns so all parameters are of order 1
+    y = np.abs(rho_01_average)
+ 
+    #Model-free T2: first time the signal drops below 0.5/e (linear interpolation)
+    i_e = np.argmax(y < 0.5/np.e)
+    if i_e > 0:
+        T2_guess = t[i_e-1] + (0.5/np.e - y[i_e-1])*(t[i_e] - t[i_e-1])/(y[i_e] - y[i_e-1])
+    else:
+        T2_guess = t[-1]*np.sqrt(-1/np.log(2*y[-1])) if y[-1] < 0.5 else 100*t[-1] #never reached 1/e, Gaussian extrapolation
+ 
+    #Only fit the decaying part, stop when the signal reaches the noise floor
+    i_floor = np.argmax(y < floor)
+    n = i_floor if i_floor > 0 else len(t)
+    n = min(max(n, min_points), len(t))
+ 
+    try:
+        popt, _ = curve_fit(exp_decay, t[:n], y[:n], p0=[T2_guess, 2.0, 0.0],
+                            bounds=([0.1*(t[1]-t[0]), 0.5, 0.0], [1e3*t[-1], 4.0, 0.1]), maxfev=10000)
+        T2 = popt[0]
+    except (RuntimeError, ValueError):
+        T2 = T2_guess #fit failed, falling back on the 1/e time
+ 
+    if i_e > 0 and i_e < 5:
+        print(f'Warning: decay at T2 ~ {T2_guess:.2g} ns resolved by only {i_e} time steps, use a finer time grid')
+ 
+    return T2*1e-9 #back to seconds
 
-def find_T2(tau_values, rho_01_average):
-    popt, _ = curve_fit(exp_decay, tau_values, np.abs(rho_01_average), p0=[1e-9, 1.0, 0.5, 0.0], maxfev=30000)
-    T2 = popt[0] #Extracting T2 from the fit parameters
 
-    return T2
-
-def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators, rng=rng, long_range=False):
+def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators, seed=42, long_range=False):
     end_time = 1e-7
-    steps = 200
+    steps = 1000
     dt = end_time / steps
+
+    rng = np.random.default_rng(seed) #random number generator for reproducibility
 
     #time values corresponding to ending at 1e-6 seconds with 500 steps
     t_vals = np.linspace(0, end_time, steps+1)
@@ -134,10 +158,10 @@ print(f"Qubit energy splitting: {(E1-E0)/2:.3e} Hz")
 
 mean_An = 4e9 #4 GHz
 var_An = 4e9 #4 GHz
-mean_bn = 4e9 #4 GHz
-var_bn = 2e9 #4 GHz
-mean_omegan = 1e9 #1 GHz
-var_omegan = 5e8 #1 GHz
+mean_bn = 6e7 #4 GHz
+var_bn = 0.5*mean_bn #4 GHz
+mean_omegan = 0.6e3 #1 GHz
+var_omegan = 0.1e3 #1 GHz
 
 #create operators for the spin bath, saves computation
 operators = SpinBathOperators(N_I=7)
@@ -156,7 +180,7 @@ Varying first Bz to see how T2 changes
 '''
 
 phi = -np.pi/2
-Bz_values = np.linspace(0, Bz70mT, 20)
+Bz_values = np.linspace(0, Bz70mT, 21)
 
 T2R_values_Bz_short = []
 T2E_values_Bz_short = []
@@ -206,12 +230,15 @@ for Bz in tqdm(Bz_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
+    longrange_An = mean_An/(2*L) #rescaling An for long range
+    longrange_An_var = var_An/(2*L) #rescaling An for long range
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=longrange_An, var_An=longrange_An_var, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
     T2R_values_Bz_long.append(T2R)
     T2E_values_Bz_long.append(T2E)
 
 Bz = Bz70mT #This is 17mT in the paper.
-phi_values = np.linspace(-np.pi, np.pi, 20)
+phi_values = np.linspace(-np.pi, np.pi, 21)
 
 T2R_values_phi_short = []
 T2E_values_phi_short = []
@@ -263,7 +290,10 @@ for phi in tqdm(phi_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
+    longrange_An = mean_An/(2*L) #rescaling An for long range
+    longrange_An_var = var_An/(2*L) #rescaling An for long range
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=longrange_An, var_An=longrange_An_var, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, long_range=True)
     T2R_values_phi_long.append(T2R)
     T2E_values_phi_long.append(T2E)
 
@@ -279,22 +309,35 @@ inverse_T2R_values_phi_short = 1/np.array(T2R_values_phi_short) * 1e-9
 inverse_T2E_values_phi_short = 1/np.array(T2E_values_phi_short) * 1e-9
 inverse_T2R_values_phi_long = 1/np.array(T2R_values_phi_long) * 1e-9
 inverse_T2E_values_phi_long = 1/np.array(T2E_values_phi_long) * 1e-9
-#Want a 1x2 figure with the first plot being T2 vs Bz and the second plot being T2 vs phi
-fig, axs = plt.subplots(1, 2, figsize=(12, 5), sharey=True, tight_layout=True)
-axs[0].plot(Bz_values, inverse_T2R_values_Bz_short, color='tab:blue', linestyle='-')
-axs[0].plot(Bz_values, inverse_T2E_values_Bz_short, color='tab:orange', linestyle='-')
-axs[0].plot(Bz_values, inverse_T2R_values_Bz_long, color='tab:blue', linestyle='--')
-axs[0].plot(Bz_values, inverse_T2E_values_Bz_long, color='tab:orange', linestyle='--')
-axs[0].set_xlabel(r'$B_z$')
-axs[0].set_ylabel(r'$1/T_2\ [ns^{-1}]$')
-axs[0].grid()
-axs[1].plot(phi_values, inverse_T2R_values_phi_short, color='tab:blue', linestyle='-')
-axs[1].plot(phi_values, inverse_T2E_values_phi_short, color='tab:orange', linestyle='-')
-axs[1].plot(phi_values, inverse_T2R_values_phi_long, color='tab:blue', linestyle='--')
-axs[1].plot(phi_values, inverse_T2E_values_phi_long, color='tab:orange', linestyle='--')
-axs[1].set_xlabel(r'$\phi$')
-axs[1].grid()
-plt.ylim(bottom=0, top=0.2)
+# Plotting inverse decoherence times as a function of Bz
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4 / 2.9, right=1 - 0.2 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.scatter(Bz_values, inverse_T2E_values_Bz_short, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2E_values_Bz_long, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2R_values_Bz_short, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(Bz_values, inverse_T2R_values_Bz_long, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$B_z \; [\mathrm{mT}]$')
+ax.set_xticks([0, Bz70mT], labels=[r'$0$', r'$70$'])
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(Bz_values[0], Bz_values[-1])
+ax.set_ylim(0, 0.8)
+fig.savefig('./plots/spinbath_decoherence_Bz_variation.pdf', format='pdf')
+plt.show()
+
+
+# Plotting inverse decoherence times as a function of phi
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4 / 2.9, right=1 - 0.2 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.scatter(phi_values, inverse_T2E_values_phi_short, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(phi_values, inverse_T2E_values_phi_long, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(phi_values, inverse_T2R_values_phi_short, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(phi_values, inverse_T2R_values_phi_long, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xticks([-np.pi, -np.pi / 2, 0, np.pi / 2, np.pi], labels=[r'$-\pi$', r'$-\pi/2$', r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+ax.set_ylim(0, 0.8)
+fig.savefig('./plots/spinbath_decoherence_phi_variation.pdf', format='pdf')
 plt.show()
 # %%
 '''
@@ -305,9 +348,9 @@ Reproducing figure 12 from the paper. Here we vary the chemical potential.
 from scipy.constants import electron_volt as eV
 from scipy.constants import h
 t_conversion = (eV/h)/(50e12) #50 meV in Joules
-min_mu = -4.5e-3*t_conversion
-max_mu = 3e-3*t_conversion
-dmu_values = np.linspace(min_mu, max_mu, 150) #value of mu + 2t
+min_mu = -1e-3*t_conversion
+max_mu = 4.5e-3*t_conversion
+dmu_values = np.linspace(min_mu, max_mu, 100) #value of mu + 2t
 mu_values = dmu_values - 2*t #values for mu
 
 Bz = 0
@@ -405,33 +448,65 @@ Plotting figure 12 from the paper.
 #list of 6 tab:colors to use for energy spectrum
 colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple', 'tab:brown']
 
-fig, axs = plt.subplots(2, 1, figsize=(6, 8), sharex=True, tight_layout=True)
+fig, axs = plt.subplots(
+    2, 1,
+    figsize=(5.8, 3.0),
+    sharex=True,
+)
 
+fig.subplots_adjust(
+    left=0.4 / 5.8,
+    right=1 - 0.2 / 5.8,
+    top=1 - 0.08 / 3.0,
+    bottom=0.42 / 3.0,
+    hspace=0.02,
+)
 #plotting first the energy spectrum
 eigenvalues_Bz0_arr = np.array(eigenvalues_Bz0).T
 eigenvalues_Bz70mT_arr = np.array(eigenvalues_Bz70mT).T
 for i in range(eigenvalues_Bz0_arr.shape[0]):
-    axs[0].plot(mu_values, eigenvalues_Bz0_arr[i], color=colors[i], linestyle='--')
-    axs[0].plot(mu_values, eigenvalues_Bz70mT_arr[i], color=colors[i], linestyle='-')
+    axs[0].plot(dmu_values, eigenvalues_Bz0_arr[i], color=colors[i], linestyle='--', zorder=1)
+    axs[0].plot(dmu_values, eigenvalues_Bz70mT_arr[i], color=colors[i], linestyle='-', zorder=1)
 #adding a horizontal line at Delta
-axs[0].axhline(y=Delta, color='tab:pink', linestyle='--')
+axs[0].axhline(y=Delta, color='tab:pink', linestyle='--', zorder=0)
 axs[0].set_ylabel(r'$E$')
-axs[0].set_ylim(bottom=0, top=0.0012)
+axs[0].set_ylim(bottom=0, top=0.0011)
 axs[0].set_yticks([0, Delta], [r'$0$', r'$\Delta$'])
 spin_diff_Bz0 = np.array(spin_diff_Bz0)
 spin_diff_Bz70mT = np.array(spin_diff_Bz70mT)
 #plotting the T2 values with the spin differences as a line scaled with the max T2 value
-axs[1].plot(mu_values, spin_diff_Bz0*3, color='tab:blue', linestyle='--')
-axs[1].plot(mu_values, spin_diff_Bz70mT*3, color='tab:blue', linestyle='-')
-axs[1].scatter(mu_values, 1/np.array(T2R_Bz0) * 1e-9, edgecolors='tab:blue', marker='o', facecolors='none')
-axs[1].scatter(mu_values, 1/np.array(T2E_Bz0) * 1e-9, edgecolors='tab:orange', marker='s', facecolors='none')
-axs[1].scatter(mu_values, 1/np.array(T2R_Bz70mT) * 1e-9, edgecolors='tab:blue', marker='o', facecolors='tab:blue')
-axs[1].scatter(mu_values, 1/np.array(T2E_Bz70mT) * 1e-9, edgecolors='tab:orange', marker='s', facecolors='tab:orange')
-axs[1].set_ylabel(r'$1/T_2\ [ns^{-1}]$')
-axs[1].set_ylim(bottom=0, top=0.6)
-plt.xlabel(r'$\mu + 2t\ [meV]$')
-plt.xticks([mu_values[0], -2*t, mu_values[-1]], [r'$-4.5$', r'$0$', r'$3.0$'])
-plt.xlim(left=mu_values[0], right=mu_values[-1])
+axs[1].plot(dmu_values, spin_diff_Bz0 * 8, color='tab:blue', linestyle='--', zorder=1)
+axs[1].plot(dmu_values, spin_diff_Bz70mT * 8, color='tab:blue', linestyle='-', zorder=1)
+axs[1].scatter(dmu_values, 1 / np.array(T2E_Bz0) * 1e-9, s=14, edgecolors='tab:orange', marker='s', facecolors='none', zorder=2)
+axs[1].scatter(dmu_values, 1 / np.array(T2E_Bz70mT) * 1e-9, s=14, edgecolors='tab:orange', marker='s', facecolors='tab:orange', zorder=2)
+axs[1].scatter(dmu_values, 1 / np.array(T2R_Bz0) * 1e-9, s=14, edgecolors='tab:blue', marker='o', facecolors='none', zorder=3)
+axs[1].scatter(dmu_values, 1 / np.array(T2R_Bz70mT) * 1e-9, s=14, edgecolors='tab:blue', marker='o', facecolors='tab:blue', zorder=3)
+axs[1].set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+axs[1].set_ylim(bottom=0, top=2.2)
+axs[1].set_xlabel(r'$\mu+2t \;[\mathrm{meV}]$')
+axs[1].set_xlim(dmu_values[0], dmu_values[-1])
+axs[1].set_xticks([dmu_values[0], 0, dmu_values[-1]], [r'$-1$', r'$0$', r'$4.5$'])
+#greying out non-relevant areas
+axs[0].axvspan(xmin=-0.6e-3*t_conversion, xmax=-0.1e-3*t_conversion, color="black", alpha=0.25)
+axs[1].axvspan(xmin=-0.6e-3*t_conversion, xmax=-0.1e-3*t_conversion, color="black", alpha=0.25)
+axs[0].axvspan(xmin=0.4e-3*t_conversion, xmax=1.55e-3*t_conversion, color="black", alpha=0.25)
+axs[1].axvspan(xmin=0.4e-3*t_conversion, xmax=1.55e-3*t_conversion, color="black", alpha=0.25)
+axs[0].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion, color="black", alpha=0.25)
+axs[1].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion, color="black", alpha=0.25)
+axs[1].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion,
+               color="black", alpha=0.25)
+for ax, label in zip(axs, [r'$(a)$', r'$(b)$']):
+    ax.text(
+        0.95, 0.45, label,
+        transform=ax.transAxes,
+        ha='left',
+        va='top',
+    )
+fig.savefig(
+    './plots/spinbath_spectrum_and_decoherence_mu_variation.pdf',
+    format='pdf',
+)
+fig.savefig('./plots/spinbath_spectrum_and_decoherence_mu_variation.pdf', format='pdf')
 plt.show()
 
 # %%
@@ -439,8 +514,8 @@ plt.show()
 Calculating a measure of commutativity between bath evolution and qubit coupling.
 '''
 R_vals = []
-omega_n_vals = np.logspace(-3, 12, 100)
-for omegan in omega_n_vals:
+bn_vals = [4*10**6, 4*10**7, 4*10**8, 4*10**9, 4*10**10] #varying bn from 1 MHz to 10 GHz
+for bn in tqdm(bn_vals):
     mu = realistic_parameters['mu']
     phi = -np.pi/2
     Bz = 0 #Bz70mT
@@ -468,8 +543,9 @@ for omegan in omega_n_vals:
     #Parameters for the spin bath
     mean_An = 4e9 #4 GHz
     var_An = (4e9) #4 GHz
-    mean_bn = 4e10 #4 GHz
-    var_bn = (2e9) #2 GHz
+    mean_bn = bn #4 GHz
+    var_bn = 0.5*bn #2 GHz
+    omegan = 0.6e6 #1 GHz
     var_omegan = 0.25*omegan #1 GHz
 
     system = SpinBathSystem(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=omegan, var_omegan=var_omegan, operators=operators)
@@ -500,12 +576,181 @@ for omegan in omega_n_vals:
 
 #plotting the results
 
-plt.plot(omega_n_vals, R_vals)
+plt.plot(bn_vals, R_vals)
 plt.xscale("log")
 plt.ylabel("R")
-plt.xlabel("omega_n")
+plt.xlabel("bn")
 plt.show()
 
 #printing the maximum R
-print(f"Maximum R: {np.max(R_vals):.3e} at omega_n = {omega_n_vals[np.argmax(R_vals)]:.3e}")
+print(f"Maximum R: {np.max(R_vals):.3e} at bn = {bn_vals[np.argmax(R_vals)]:.3e}")
 # %%
+'''
+Analysis of b_mn dependence of T2. We create a log plot of T2 vs avg b_mn.
+'''
+T2E_values_b = []
+T2R_values_b = []
+b_values = np.logspace(1, 12, 100) #varying bn from 1 MHz to 10 GHz
+
+#reseting parameters
+from experiment_match import realistic_parameters
+
+t = realistic_parameters['t']
+Delta = realistic_parameters['Delta']      
+mu = realistic_parameters['mu']
+r = realistic_parameters['r']
+L = realistic_parameters['L']
+M = realistic_parameters['M']
+N = realistic_parameters['N']
+Bz70mT = realistic_parameters['Bz70mT'] #This is 70mT in the paper.
+
+phi = 0
+Bz = Bz70mT
+
+alpha = realistic_parameters['alpha']               #Spin-orbit approx!
+alpha_prime = realistic_parameters['alpha_prime']   #Interband spin-orbit approx!
+mu_prime = realistic_parameters['mu_prime']         #Interband chemical potential
+
+mean_An = 4e9 #4 GHz
+var_An = 4e9 #4 GHz
+mean_omegan = 0.6e3 #1 GHz
+var_omegan = 0.1e3 #1 GHz
+operators = SpinBathOperators(N_I=7)
+
+
+for mean_bn in tqdm(b_values):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    var_bn = 0.5*mean_bn #4 GHz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
+    
+    T2R_values_b.append(T2R)
+    T2E_values_b.append(T2E)
+# %%
+#plotting the resulting T2 values as a function of avg bn with log scale on the x axis
+
+#convert to 1/T2 values in ns^-1
+inverse_T2R_values_b = 1/np.array(T2R_values_b) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2E_values_b = 1/np.array(T2E_values_b) * 1e-9 #convert from s^-1 to ns^-1
+
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(
+    left=0.4 / 2.9,
+    right=1 - 0.2 / 2.9,
+    top=1 - 0.08 / 1.93,
+    bottom=0.42 / 1.93,
+)
+
+ax.plot(b_values, inverse_T2R_values_b, label='Ramsey', color='tab:blue')
+ax.plot(b_values, inverse_T2E_values_b, label='Hahn echo', color='tab:orange')
+
+ax.set_xscale('log')
+ax.set_xlabel(r'$\langle b_{mn} \rangle \; [\mathrm{Hz}]$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.legend()
+
+fig.savefig(
+    './plots/spinbath_decoherence_b_variation.pdf',
+    format='pdf',
+)
+plt.show()
+# %%
+'''
+Analysis of the development of the nuclear bath for three different values of the average b_mn.
+'''
+
+bns = [4e3, 4e7, 4e9] #three different values of b_mn to analyze
+
+fields = []
+Iz_projections = []
+
+comparison_seed = 42
+
+for mean_bn in tqdm(bns):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    var_bn = 0.5*mean_bn #4 GHz
+
+    #intialize spin bath system
+    system = SpinBathSystem(
+        N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L,
+        mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn,
+        mean_omegan=mean_omegan, var_omegan=var_omegan,
+        operators=operators, rng=np.random.default_rng(comparison_seed)
+    )
+
+    #evolve the system and record the coupling with the qubit over time
+    tau_values = np.linspace(0, 2e-3, 10000) #time values to evolve the system over
+    initial_state = system.state.copy()
+    iz_projections = np.empty((len(tau_values), system.N_I))
+    effective_field = np.empty((len(tau_values), system.N_I), dtype=complex)
+
+    for i, tau in enumerate(tau_values):
+        system.state = initial_state.copy()
+        system.evolve_state(tau)
+        iz_projections[i] = system.get_iz_projections()
+        effective_field[i] = system.get_effective_field()
+
+    total_effective_field = 0.5 * np.sum(effective_field, axis=1)
+    Iz_projections.append(iz_projections)
+
+    fields.append(total_effective_field)
+#%%
+#plot the resulting field over time for the three instances
+plt.figure(figsize=(4,3))
+for i, mean_bn in enumerate(bns):
+    plt.plot(tau_values*1e9, np.real(fields[i]), label=f'$b_{{mn}} = {mean_bn:.0e}$ Hz')
+plt.xlabel(r'$\tau \; [\mathrm{ns}]$')
+plt.ylabel(r'$\sum_n A_n \cdot I^z_n$ [Hz]')
+plt.legend()
+plt.show()
+
+#plot the trajectories of Iz projections for the three instances.
+#Same color within one instance.
+plt.figure(figsize=(4,3))
+for i, mean_bn in enumerate(bns):
+    for n in range(7):
+        plt.plot(tau_values*1e6, Iz_projections[i][:, n], label=f'$b_{{mn}} = {mean_bn:.0e}$ Hz, $n={n}$', color=f'C{i}', alpha=0.5)
+plt.xlabel(r'$\tau \; [\mu s]$')
+plt.ylabel(r'$\langle I_{z,n} \rangle$')
+plt.show()
+# %%
+'''
+Correlation of the nuclear bath
+
+'''

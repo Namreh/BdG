@@ -99,14 +99,14 @@ class Hamiltonian:
     '''
     Class that implements the Hamiltonian of the system described in DOI: 10.1103/PhysRevB.106.014501.
     '''
-    def __init__(self, t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta, Delta_i=None, phi_i=None, t_i=None):
+    def __init__(self, t, alpha, mu, mu_prime, alpha_prime, By, r, M, L, phi, Delta, Delta_i=None, phi_i=None, t_i=None):
         #defining the parameters of the Hamiltonian
         self.t = t
         self.alpha = alpha
         self.mu = mu
         self.mu_prime = mu_prime
         self.alpha_prime = alpha_prime
-        self.Bz = Bz
+        self.By = By
         self.r = r
         self.M = M
         self.L = L
@@ -151,7 +151,7 @@ class Hamiltonian:
         Returns:
             np.ndarray: The upper diagonal 8x8 block for site i and i+1.
         '''
-        return self.t_i(i)*tauz + 1j*self.alpha*sigmaz
+        return -self.t_i(i)*tauz + 1j*self.alpha*sigmaz
 
     def diag_block(self, i):
         '''
@@ -162,7 +162,7 @@ class Hamiltonian:
         Returns:
             np.ndarray: The diagonal 8x8 block for site i.
         '''
-        return self.mu*tauz+self.mu_prime*subband_select@tauz + self.Delta_i(i)*np.cos(self.phi_i(i))*sigmay@tauy + self.Delta_i(i)*np.sin(self.phi_i(i))*sigmay@taux + self.alpha_prime*sigmay@rhoy@tauz + self.Bz*sigmaz@tauz 
+        return -self.mu*tauz + self.mu_prime*subband_select@tauz + self.Delta_i(i)*np.cos(self.phi_i(i))*sigmay@tauy + self.Delta_i(i)*np.sin(self.phi_i(i))*sigmay@taux + self.alpha_prime*sigmax@rhoy + self.By*sigmaz@tauz 
 
     def diagonalize(self, k=40, sigma=0.0, which='LM', tol=1e-12, maxiter=50000):
         '''
@@ -348,16 +348,16 @@ class SpinBathSystem:
             self.rng = rng
 
         self.omegaq = (E1 - E0)/2 #qubit frequency
-        self.omegan = self.rng.normal(mean_omegan, np.sqrt(var_omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+        self.omegan = self.rng.normal(mean_omegan, var_omegan, size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
 
         #Assigning sites to the nuclear spins
         self.sites = self.rng.choice(np.arange(M, M+L), size=N_I, replace=False) #Random and unique sites for nuclear spins
 
         #Sampling An for the nuclear spins from normal dist
-        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)
+        self.An = self.rng.normal(mean_An, var_An, size=N_I)
 
         #Sampling coupling between the nuclear spins
-        self.bn = self.rng.normal(mean_bn, np.sqrt(var_bn), size=(N_I, N_I))
+        self.bn = self.rng.normal(mean_bn, var_bn, size=(N_I, N_I))
 
         self.effective_An = np.zeros_like(self.sites, dtype=complex) #Array storing longitudinal noise coupling
 
@@ -431,6 +431,25 @@ class SpinBathSystem:
         '''
         self.state *= np.exp(-2j * np.pi * self.eigenvalues * duration) #evolving in eigenstate basis
 
+    def get_iz_projections(self):
+        '''
+        Return the expectation value of Iz for each nuclear spin.
+
+        The state is stored in the energy eigenbasis, so it is transformed
+        back before applying the product-space Iz operators.
+        '''
+        original_state = self.eigenstates @ self.state
+        return np.array([
+            np.real(np.vdot(original_state, Iz @ original_state))
+            for Iz in self.operators.Iz
+        ])
+
+    def get_effective_field(self):
+        '''
+        Return the longitudinal field seen by the qubit from each spin.
+        '''
+        return self.effective_An * self.get_iz_projections()
+
     def pi_rotation(self):
         '''
         Function that applies a pi rotation to the qubit state.
@@ -480,18 +499,16 @@ class LongRangeSpinBathSystem(SpinBathSystem):
             self.rng = rng
 
         self.omegaq = (E1 - E0)/2 #qubit frequency
-        self.omegan = self.rng.normal(mean_omegan, np.sqrt(var_omegan), size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
+        self.omegan = self.rng.normal(mean_omegan, var_omegan, size=N_I) #nuclear spin frequencies, assumed to be zero as nothing is said
 
         #Sampling An for the nuclear spins from normal dist
-        self.An = self.rng.normal(mean_An, np.sqrt(var_An), size=N_I)/L
+        self.An = self.rng.normal(mean_An, var_An, size=N_I)
 
         #Sampling coupling between the nuclear spins
-        self.bn = self.rng.normal(mean_bn, np.sqrt(var_bn), size=(N_I, N_I))
+        self.bn = self.rng.normal(mean_bn, var_bn, size=(N_I, N_I))
 
-        self.effective_An = np.zeros(N_I, dtype=complex) #Array storing longitudinal noise coupling
-
-        self.normal_sites = np.arange(M, M+L, dtype=int) #Normal sites in the wire
-        self.couplings = np.zeros(M, dtype=complex) #Array for storing the spin projection for each site in the normal region
+        self.normal_sites = np.arange(0, 2*M+L, dtype=int) #Normal sites in the wire
+        self.couplings = np.zeros(2*M+L, dtype=complex) #Array for storing the spin projection for each site in the normal region
 
         #Calculating the longitudinal noise coupling for each spin
         for i, j in enumerate(self.normal_sites):

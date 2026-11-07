@@ -8,6 +8,7 @@ Author: Herman Neple
 #Importing libraries
 import numpy as np
 import scipy as sp
+from scipy.optimize import linear_sum_assignment
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 from asq import Hamiltonian, track_eigenstates, spin_expectation, charge_expectation #importing the needed functions from asq.py
@@ -15,7 +16,7 @@ ev = sp.constants.electron_volt #Electron volt
 
 plt.style.use('../style.mplstyle')
 
-colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:brown', 'tab:pink']
+colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:brown', 'tab:pink', 'tab:purple', 'tab:gray', 'tab:olive', 'tab:cyan', 'red', 'blue', 'black'] #colors for plotting
 
 #DEFINING NEEDED PAULI MATRICES AND OPERATORS
 
@@ -44,22 +45,134 @@ subband_select = np.kron(pauli0, np.kron(pauli0 + pauliz, pauli0)) # projects to
 
 #%%
 '''
-Reproducing Fig 2 in the paper. First r=0.00 and then r=0.03.
+Reproducing Fig 1 in the paper. Dispersion relation infinite semiconductor.
+'''
+
+t = 1.0             #Hopping amplitude
+alpha = 0.1         #Spin-orbit
+alpha_prime = 0.01  #Interband spin-orbit
+mu = -1.99          #Chemical potential
+mu_prime = 0.01     #Second band chemical potential
+
+#The Hamiltonian in k-space without Bz and Delta.
+def Hk(k):
+    return -(2*t*np.cos(k)+mu)*tauz + 2*alpha*np.sin(k)*sigmaz + mu_prime*subband_select@tauz + alpha_prime*sigmay@tauz@rhoy
+
+#k-values to diagonalize for
+k_values = np.linspace(-np.pi/10, np.pi/10, 1000)
+
+energies = []
+states = []
+for k in k_values:
+    H_k = Hk(k)
+    eigenvalues_k, eigenstates_k = np.linalg.eigh(H_k)
+    energies.append(eigenvalues_k)
+    states.append(eigenstates_k)
+
+energies = np.array(energies)
+energies = energies.reshape(len(k_values), 8)
+states = np.array(states)
+states = states.reshape(len(k_values), 8, 8)
+
+#Tracking eigenstates to make them continuous similar as before
+for i in range(1, len(states)):
+    overlap = np.abs(np.dot(states[i-1].conj().T, states[i]))
+    row_ind, col_ind = linear_sum_assignment(-overlap)
+    energies[i] = energies[i][col_ind]
+    states[i] = states[i][:, col_ind]
+
+spin_expectation_values = []
+charge_expectation_values = []
+#Calculating the spin expectation values for each eigenstate
+for i in range(len(states)):
+    for j in range(len(states[i])):
+        state = states[i][:, j]
+        spin = spin_expectation(state)
+        spin_expectation_values.append(spin)
+        charge = charge_expectation(state)
+        charge_expectation_values.append(charge)
+spin_expectation_values = np.array(spin_expectation_values)
+spin_expectation_values = spin_expectation_values.reshape(len(k_values), 8)
+charge_expectation_values = np.array(charge_expectation_values)
+charge_expectation_values = charge_expectation_values.reshape(len(k_values), 8)
+
+#calculating the dispersion without spin-orbit coupling
+alpha_prime = 0.0
+
+energies_no_so = []
+states_no_so = []
+for k in k_values:
+    H_k = Hk(k)
+    eigenvalues_k, eigenstates_k = np.linalg.eigh(H_k)
+    energies_no_so.append(eigenvalues_k)
+    states_no_so.append(eigenstates_k)
+
+energies_no_so = np.array(energies_no_so)
+energies_no_so = energies_no_so.reshape(len(k_values), 8)
+states_no_so = np.array(states_no_so)
+states_no_so = states_no_so.reshape(len(k_values), 8, 8)
+
+#tracking no_so states
+for i in range(1, len(states_no_so)):
+    overlap = np.abs(np.dot(states_no_so[i-1].conj().T, states_no_so[i]))
+    row_ind, col_ind = linear_sum_assignment(-overlap)
+    energies_no_so[i] = energies_no_so[i][col_ind]
+    states_no_so[i] = states_no_so[i][:, col_ind]
+
+#rearranging the energies of no_so to match full
+energies_no_so = energies_no_so[:, [0, 1, 2, 3, 4, 6, 5, 7]]
+
+#plotting the dispersion relation and spin expectation values
+fig, ax = plt.subplots(figsize=(2.9, 1.93), layout="constrained")
+for c, i in enumerate([4,5,6,7]):
+    ax.plot(k_values, energies[:, i], color=colors[c])
+    ax.plot(k_values, energies_no_so[:, i], linestyle='--', color=colors[c])
+ax.axhline(0, color='k', alpha=0.3, linestyle='-')
+ax.set_xlabel(r'$k$')
+ax.set_ylabel(r'$E$')
+ax.set_ylim(-0.025, 0.1)
+ax.set_yticks([0])
+ax.set_xlim(-np.pi/10, np.pi/10)
+#adding vertical lines at fermi points
+#adding dots at fermi points
+ax.axvline(-0.1482, color='k', alpha=0.5, linestyle='--')
+ax.axvline(-0.243, color='k', alpha=0.5, linestyle='--')
+ax.yaxis.set_label_coords(-0.075, 0.5)
+ax.set_xticks([-np.pi/10, 0, np.pi/10], labels=[r'$-\pi/10$', r'$0$', r'$\pi/10$'])
+plt.savefig('./plots/dispersion_relation.pdf', format='pdf')
+plt.show()
+
+fig, ax = plt.subplots(figsize=(2.9, 1.93), layout="constrained")
+for c, i in enumerate([4, 5, 6, 7]):
+    ax.plot(k_values, spin_expectation_values[:, i], color=colors[c])
+ax.set_xlabel(r'$k$')
+ax.set_ylabel(r'$S_z$')
+ax.set_yticks([-1, 0, 1], labels=[r'$-\hbar/2$', r'$0$', r'$\hbar/2$'])
+ax.set_xlim(-np.pi/10, np.pi/10)
+ax.yaxis.set_label_coords(-0.075, 0.5)
+ax.axvline(-0.1482, color='k', alpha=0.5, linestyle='--')
+ax.axvline(-0.243, color='k', alpha=0.5, linestyle='--')
+ax.set_xticks([-np.pi/10, 0, np.pi/10], labels=[r'$-\pi/10$', r'$0$', r'$\pi/10$'])
+plt.savefig('./plots/dispersion_spin_expectation_values.pdf', format='pdf')
+plt.show()
+#%%
+'''
+Reproducing Fig 2 in the paper. First r=0.00 and then r=0.06.
 '''
 #Defining parameters as fig 2 in the paper for reproducing
 t = 1.0                 #Hopping amplitude
 alpha = 1e-1*t          #Spin-orbit
 alpha_prime = 1e-2*t    #Interband spin-orbit
-mu = -2.01  #Chemical potential Here different from printed paper to work
+mu = -1.99  #Chemical potential Here different from printed paper to work
 mu_prime = 1e-2*t       #Second band chemical potential
 r = 0.00                #Reflection coefficient of interfaces
 M = 1000                #Number of sites for left and right
-L = 300                 #Number of sites for the link
+L = 200                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
 Bz = 0.0                #Zeeman field
 
-phi_values = np.linspace(-np.pi, np.pi, 100) #phi values to sweep over
+phi_values = np.linspace(-np.pi, np.pi, 500) #phi values to sweep over
 
 eigenvalues_list = []
 eigenstates_list = []
@@ -70,12 +183,17 @@ for p in tqdm(phi_values, desc="Computing eigenvalues for r=0.00 over phi values
     H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, p, Delta)
 
     # Diagonalizing with a sparse eigensolver
-    eigenvalues, eigenstates = H.diagonalize()
+    eigenvalues, eigenstates = H.diagonalize(k=12)
 
     order = np.argsort(eigenvalues) # ordering in size of eigenvalues
 
     eigenvalues = eigenvalues[order]
     eigenstates = eigenstates[:, order]
+
+    #remove negative eigenvalue states
+    which = eigenvalues >= 0
+    eigenvalues = eigenvalues[which]
+    eigenstates = eigenstates[:, which]
 
     #adding the ordered eigenvalues and eigenstates to lists
     eigenvalues_list.append(eigenvalues)
@@ -116,7 +234,7 @@ abs_charges_pure = []
 #pick out the positive states below the gap
 for i in range(eigenvalues_array.shape[1]):
     #checking that all values are positive
-    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
+    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta+1e-4)):
         abs_eigenvals_pure.append(eigenvalues_array[:, i])
         abs_eigenstates_pure.append(eigenstates_array[:, :, i])
         abs_spins_pure.append(spins[:, i])
@@ -135,24 +253,29 @@ abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
 abs_spins_pure = abs_spins_pure[order_pure]
 abs_charges_pure = abs_charges_pure[order_pure]
 
-#DOING THE SAME FOR r = 0.03
-r = 0.03 #reflection coefficient of interfaces
+#DOING THE SAME FOR r = 0.06
+r = 0.06 #reflection coefficient of interfaces
 
 eigenvalues_list = []
 eigenstates_list = []
 
 #Sweeping over phase differences
-for p in tqdm(phi_values, desc="Computing eigenvalues for r=0.03 over phi values"):
+for p in tqdm(phi_values, desc="Computing eigenvalues for r=0.06 over phi values"):
     # Recreating the Hamiltonian with the updated phi
     H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, p, Delta)
 
     # Diagonalizing with a sparse eigensolver
-    eigenvalues, eigenstates = H.diagonalize()
+    eigenvalues, eigenstates = H.diagonalize(k=12)
 
     order = np.argsort(eigenvalues) # ordering in size of eigenvalues
 
     eigenvalues = eigenvalues[order]
     eigenstates = eigenstates[:, order]
+
+    #remove negative eigenvalue states
+    which = eigenvalues >= 0
+    eigenvalues = eigenvalues[which]
+    eigenstates = eigenstates[:, which]
 
     #adding the ordered eigenvalues and eigenstates to lists
     eigenvalues_list.append(eigenvalues)
@@ -192,7 +315,7 @@ abs_charges_impure = []
 #pick out the positive states below the gap
 for i in range(eigenvalues_array.shape[1]):
     #checking that all values are positive
-    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta)):
+    if np.all(eigenvalues_array[:, i] >= 0) & (np.all(eigenvalues_array[:, i] < Delta+1e-4)):
         abs_eigenvals_impure.append(eigenvalues_array[:, i])
         abs_eigenstates_impure.append(eigenstates_array[:, :, i])
         abs_spins_impure.append(spins[:, i])
@@ -211,43 +334,65 @@ abs_spins_impure = abs_spins_impure[order_impure]
 abs_charges_impure = abs_charges_impure[order_impure]
 
 print("Number of ABS states for r=0.00:", len(abs_eigenvals_pure))
-print("Number of ABS states for r=0.03:", len(abs_eigenvals_impure))
-print("Finished computing eigenvalues and expectation values for both r=0.00 and r=0.03.")
+print("Number of ABS states for r=0.06:", len(abs_eigenvals_impure))
+print("Finished computing eigenvalues and expectation values for both r=0.00 and r=0.06.")
+#%%
+#Rearranging the states for r=0.06 to match r=0.00
+# Reverse the reordering to restore the original array order.
+reordering = [0, 1, 2, 3, 5, 4]
+abs_eigenvals_impure = abs_eigenvals_impure[reordering]
+abs_eigenstates_impure = abs_eigenstates_impure[reordering]
+abs_spins_impure = abs_spins_impure[reordering]
+abs_charges_impure = abs_charges_impure[reordering]
 #%%
 #Plotting the eigenvalues as a function of phi, reproducing fig 2 in the paper
 
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i, energy in enumerate(abs_eigenvals_pure):
-    plt.plot(phi_values, energy, linestyle='--', color=colors[i])
+    ax.plot(phi_values, energy, linestyle='--', color=colors[i])
 for i, energy in enumerate(abs_eigenvals_impure):
-    plt.plot(phi_values, energy, linestyle='-', color=colors[i])
-plt.xlabel(r'$\phi$')
-plt.ylabel(r'$E$')
-plt.grid()
+    ax.plot(phi_values, energy, linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$E$')
+ax.set_yticks([0, Delta], labels=[r'$0$', r'$\Delta$'])
+ax.set_xticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi], labels=[r'$-\pi$', r'$-\pi/2$', r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_spectrum_phi_variation.pdf", format='pdf')
 plt.show()
 
 # Plotting the spin in z
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_spins_pure)-2):
-    plt.plot(phi_values, abs_spins_pure[i], linestyle='--', color=colors[i])
+    ax.plot(phi_values, abs_spins_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_spins_impure)-2):
-    plt.plot(phi_values, abs_spins_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$\phi$')
-plt.ylabel(r'$S_z$')
-plt.ylim(-1, 1)
-plt.grid()
+    ax.plot(phi_values, abs_spins_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$S_z$')
+ax.set_yticks([-1, 0, 1], labels=[r'$-\hbar/2$', r'$0$', r'$\hbar/2$'])
+ax.set_xticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi], labels=[r'$-\pi$', r'$-\pi/2$', r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_spins_phi_variation.pdf", format='pdf')
 plt.show()
 
 #Plotting the charge over phi
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_charges_pure)-2):
-    plt.plot(phi_values, abs_charges_pure[i], linestyle='--', color=colors[i])
+    ax.plot(phi_values, abs_charges_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_charges_impure)-2):
-    plt.plot(phi_values, abs_charges_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$\phi$')
-plt.ylabel(r'$Q$')
-plt.ylim(-0.4, 0.4)
-plt.grid()
+    ax.plot(phi_values, abs_charges_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$Q$')
+ax.set_yticks([-0.4, 0, 0.4], labels=[r'$-0.4$', r'$0$', r'$0.4$'])
+ax.set_xticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi], labels=[r'$-\pi$', r'$-\pi/2$', r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+#set coordinate of y label
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_charges_phi_variation.pdf", format='pdf')
 plt.show()
 
 #%%
@@ -260,13 +405,13 @@ alpha_prime = 1e-2*t    #Interband spin-orbit
 mu_prime = 1e-2*t       #Second band chemical potential
 r = 0.00                #Reflection coefficient of interfaces
 M = 1000                #Number of sites for left and right
-L = 300                 #Number of sites for the link
+L = 200                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
 Bz = 0.0                #Zeeman field
 phi = 0.0               #Phase difference between s.c. leads
 
-mu_values = np.linspace(-2.025, -2.00, 500) #mu values to sweep over
+mu_values = np.linspace(-2.005, -1.98, 500) #mu values to sweep over
 
 eigenvalues_list = []
 eigenstates_list = []
@@ -300,7 +445,7 @@ pairs = []
 for i in range(eigenvalues_array.shape[1]):
     for j in range(i+1, eigenvalues_array.shape[1]):
         #checking if the eigenvalues are degenerate
-        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-10):
+        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-5):
             pairs.append((i, j))
             print(f"Eigenvalues {i} and {j} are degenerate for all mu values.")
             #check if eigenstates are orthogonal
@@ -368,8 +513,8 @@ abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
 abs_spins_pure = abs_spins_pure[order_pure]
 abs_charges_pure = abs_charges_pure[order_pure]
 
-#doing the same for r=0.03
-r = 0.03
+#doing the same for r=0.06
+r = 0.06
 
 eigenvalues_list = []
 eigenstates_list = []
@@ -400,7 +545,7 @@ pairs = []
 for i in range(eigenvalues_array.shape[1]):
     for j in range(i+1, eigenvalues_array.shape[1]):
         #checking if the eigenvalues are degenerate
-        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-10):
+        if np.allclose(eigenvalues_array[:, i], eigenvalues_array[:, j], atol=1e-5):
             pairs.append((i, j))
             print(f"Eigenvalues {i} and {j} are degenerate for all mu values.")
 
@@ -470,46 +615,66 @@ abs_charges_impure = abs_charges_impure[order_impure]
 #%%
 #plotting energies, spins and charge
 
+#plotting with deviation from mu=-2.00
+deviations_value = mu_values + 2.0
+
 #energies
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_eigenvals_pure)):
-    plt.plot(mu_values, abs_eigenvals_pure[i], linestyle='--', color=colors[i])
+    ax.plot(deviations_value, abs_eigenvals_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_eigenvals_impure)):
-    plt.plot(mu_values, abs_eigenvals_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$\mu$')
-plt.ylabel(r'$E$')
-plt.ylim(0, 0.0020)
-plt.xlim(-2.025, -2.00)
-plt.gca().invert_xaxis()
-plt.grid()
-plt.plot()
+    ax.plot(deviations_value, abs_eigenvals_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\delta \mu$')
+ax.set_ylabel(r'$E$')
+ax.set_yticks([0, Delta], labels=[r'$0$', r'$\Delta$'])
+ax.set_xlim(deviations_value[0], deviations_value[-1])
+ax.set_xticks([deviations_value[0], 0, deviations_value[-1]], labels=[r'$-\mu_1$', r'$0$', r'$\mu_2$'])
+ax.axvline(0.01, color='k', alpha=0.5, linestyle='--')
+ax.invert_xaxis()
+ax.grid()
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_spectrum_mu_variation.pdf", format='pdf')
+plt.show()
 
 #spins
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_spins_pure)-2):
-    plt.plot(mu_values, abs_spins_pure[i], linestyle='--', color=colors[i])
+    ax.plot(deviations_value, abs_spins_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_spins_impure)-2):
-    plt.plot(mu_values, abs_spins_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$\mu$')
-plt.ylabel(r'$S_z$')
-plt.ylim(-1.25, 1.25)
-plt.xlim(-2.025, -2.00)
-plt.gca().invert_xaxis()
-plt.grid()
-plt.plot()
+    ax.plot(deviations_value, abs_spins_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\delta \mu$')
+ax.set_ylabel(r'$S_z$')
+ax.axvline(0.01, color='k', alpha=0.5, linestyle='--')
+ax.set_yticks([-1, 0, 1], labels=[r'$-\hbar/2$', r'$0$', r'$\hbar/2$'])
+ax.set_xticks([deviations_value[0], 0, deviations_value[-1]], labels=[r'$-\mu_1$', r'$0$', r'$\mu_2$'])
+ax.set_xlim(deviations_value[0], deviations_value[-1])
+ax.set_ylim(-1.2, 1.2)
+ax.invert_xaxis()
+ax.grid()
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_spin_mu_variation.pdf", format='pdf')
+plt.show()
 
 #charges
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_charges_pure)-2):
-    plt.plot(mu_values, abs_charges_pure[i], linestyle='--', color=colors[i])
+    ax.plot(deviations_value, abs_charges_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_charges_impure)-2):
-    plt.plot(mu_values, abs_charges_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$\mu$')
-plt.ylabel(r'$Q$')
-plt.ylim(-1, 1)
-plt.xlim(-2.025, -2.00)
-plt.gca().invert_xaxis()
-plt.grid()
+    ax.plot(deviations_value, abs_charges_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$\delta \mu$')
+ax.set_ylabel(r'$Q$')
+ax.axvline(0.01, color='k', alpha=0.5, linestyle='--')
+ax.set_yticks([-1, 0, 1], labels=[r'$-e$', r'$0$', r'$e$'])
+ax.set_xticks([deviations_value[0], 0, deviations_value[-1]], labels=[r'$-\mu_1$', r'$0$', r'$\mu_2$'])
+ax.set_ylim(-1.3, 1.3)
+ax.set_xlim(deviations_value[0], deviations_value[-1])
+ax.invert_xaxis()
+ax.grid()
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_charge_mu_variation.pdf", format='pdf')
 plt.show()
 #%%
 '''
@@ -518,11 +683,11 @@ Reproducing fig 4. of the paper varying B_z.
 t = 1.0                 #Hopping amplitude
 alpha = 1e-1*t          #Spin-orbit
 alpha_prime = 1e-2*t    #Interband spin-orbit
-mu = -2.01              #Chemical potential 
+mu = -1.99              #Chemical potential 
 mu_prime = 1e-2*t       #Second band chemical potential
 r = 0.00                #Reflection coefficient of interfaces
 M = 1000                #Number of sites for left and right
-L = 300                 #Number of sites for the link
+L = 200                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
 
@@ -536,7 +701,7 @@ for Bz_val in tqdm(B_values, desc="Computing eigenvalues for varying Bz"):
     H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz_val, r, M, L, phi, Delta)
 
     # Diagonalizing with a sparse eigensolver
-    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
+    eigenvalues, eigenstates = H.diagonalize(k=20, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
     order = np.argsort(eigenvalues) # ordering in size of eigenvalues
 
     eigenvalues = eigenvalues[order]
@@ -602,8 +767,8 @@ abs_eigenstates_pure = abs_eigenstates_pure[order_pure]
 abs_spins_pure = abs_spins_pure[order_pure]
 abs_charges_pure = abs_charges_pure[order_pure]
 
-#doing the same for r=0.03
-r = 0.03
+#doing the same for r=0.06
+r = 0.06
 
 eigenvalues_list = []
 eigenstates_list = []
@@ -613,7 +778,7 @@ for Bz_val in tqdm(B_values, desc="Computing eigenvalues for varying Bz"):
     H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz_val, r, M, L, phi, Delta)
 
     # Diagonalizing with a sparse eigensolver
-    eigenvalues, eigenstates = H.diagonalize(k=12, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
+    eigenvalues, eigenstates = H.diagonalize(k=20, tol=1e-15, maxiter=100000) #only need the 12 lowest eigenvalues
     order = np.argsort(eigenvalues) # ordering in size of eigenvalues
 
     eigenvalues = eigenvalues[order]
@@ -683,36 +848,56 @@ abs_charges_impure = abs_charges_impure[order_impure]
 #plotting energies, spins and charge
 
 #energies
-plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
 for i in range(len(abs_eigenvals_pure)):
-    plt.plot(B_values, abs_eigenvals_pure[i], linestyle='--', color=colors[i])
+    ax.plot(B_values, abs_eigenvals_pure[i], linestyle='--', color=colors[i])
 for i in range(len(abs_eigenvals_impure)):
-    plt.plot(B_values, abs_eigenvals_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$B_z$')
-plt.ylabel(r'$E$')
-plt.grid()
-plt.plot()
+    ax.plot(B_values, abs_eigenvals_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$B_z$')
+ax.set_ylabel(r'$E$')
+ax.set_ylim(0, Delta+1e-4)
+ax.set_xlim(-Delta/10, Delta/10)
+ax.set_xticks([-Delta/10, 0, Delta/10], labels=[r'$-\Delta/10$', r'$0$', r'$\Delta/10$'])
+ax.grid()
+ax.set_yticks([0, Delta], labels=[r'$0$', r'$\Delta$'])
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_spectrum_Bz_variation.pdf", format='pdf')
+plt.show()
 
 #spins
-plt.figure(figsize=(10, 6))
-for i in range(len(abs_spins_pure)-2):
-    plt.plot(B_values, abs_spins_pure[i], linestyle='--', color=colors[i])
-for i in range(len(abs_spins_impure)-2):
-    plt.plot(B_values, abs_spins_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$B_z$')
-plt.ylabel(r'$S_z$')
-plt.grid()
-plt.plot()
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
+for i in range(len(abs_spins_pure)-6):
+    ax.plot(B_values, abs_spins_pure[i], linestyle='--', color=colors[i])
+for i in range(len(abs_spins_impure)-6):
+    ax.plot(B_values, abs_spins_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$B_z$')
+ax.set_ylabel(r'$S_z$')
+ax.set_ylim(-1.1, 1.1)
+ax.set_xlim(-Delta/10, Delta/10)
+ax.set_xticks([-Delta/10, 0, Delta/10], labels=[r'$-\Delta/10$', r'$0$', r'$\Delta/10$'])
+ax.grid()
+ax.yaxis.set_label_coords(-0.075, 0.5)
+ax.set_yticks([-1, 0, 1], labels=[r'$-\hbar/2$', r'$0$', r'$\hbar/2$'])
+plt.savefig("./plots/ABS_spin_Bz_variation.pdf", format='pdf')
+plt.show()
 
 #charges
-plt.figure(figsize=(10, 6))
-for i in range(len(abs_charges_pure)-2):
-    plt.plot(B_values, abs_charges_pure[i], linestyle='--', color=colors[i])
-for i in range(len(abs_charges_impure)-2):
-    plt.plot(B_values, abs_charges_impure[i], linestyle='-', color=colors[i])
-plt.xlabel(r'$B_z$')
-plt.ylabel(r'$Q$')
-plt.ylim(-0.25, 0.25)
-plt.grid()
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.4/2.9, right=1-0.2/2.9, top=1-0.08/1.93, bottom=0.42/1.93)
+for i in range(len(abs_charges_pure)-6):
+    ax.plot(B_values, abs_charges_pure[i], linestyle='--', color=colors[i])
+for i in range(len(abs_charges_impure)-6):
+    ax.plot(B_values, abs_charges_impure[i], linestyle='-', color=colors[i])
+ax.set_xlabel(r'$B_z$')
+ax.set_ylabel(r'$Q$')
+ax.set_ylim(-0.5, 0.5)
+ax.set_xlim(-Delta/10, Delta/10)
+ax.set_xticks([-Delta/10, 0, Delta/10], labels=[r'$-\Delta/10$', r'$0$', r'$\Delta/10$'])
+ax.grid()
+ax.set_yticks([-0.4, 0, 0.4], labels=[r'$-0.4$', r'$0$', r'$0.4$'])
+ax.yaxis.set_label_coords(-0.075, 0.5)
+plt.savefig("./plots/ABS_charge_Bz_variation.pdf", format='pdf')
 plt.show()
 # %%

@@ -20,15 +20,37 @@ hbar = sp.constants.hbar #Planck's constant reduced
 h = sp.constants.h #Planck's constant
 ev = sp.constants.electron_volt #Electron volt
 
-#Exponential to fit
-def exp_decay(t, T2, k, eps, lam): #following form in paper
-    return eps*np.exp(-(t/T2)**k) + lam
-
-def find_T2(tau_values, rho_01_average):
-    popt, _ = curve_fit(exp_decay, tau_values, np.abs(rho_01_average), p0=[1e-9, 1.0, 0.5, 0.0], maxfev=30000)
-    T2 = popt[0] #Extracting T2 from the fit parameters
-
-    return T2
+#Exponential to fit, with eps fixed to the known start value 0.5 and t in ns
+def exp_decay(t, T2, k, lam): #following form in paper
+    return 0.5*np.exp(-(t/T2)**k) + lam
+ 
+def find_T2(tau_values, rho_01_average, floor=0.1, min_points=6):
+    t = tau_values*1e9 #fitting in ns so all parameters are of order 1
+    y = np.abs(rho_01_average)
+ 
+    #Model-free T2: first time the signal drops below 0.5/e (linear interpolation)
+    i_e = np.argmax(y < 0.5/np.e)
+    if i_e > 0:
+        T2_guess = t[i_e-1] + (0.5/np.e - y[i_e-1])*(t[i_e] - t[i_e-1])/(y[i_e] - y[i_e-1])
+    else:
+        T2_guess = t[-1]*np.sqrt(-1/np.log(2*y[-1])) if y[-1] < 0.5 else 100*t[-1] #never reached 1/e, Gaussian extrapolation
+ 
+    #Only fit the decaying part, stop when the signal reaches the noise floor
+    i_floor = np.argmax(y < floor)
+    n = i_floor if i_floor > 0 else len(t)
+    n = min(max(n, min_points), len(t))
+ 
+    try:
+        popt, _ = curve_fit(exp_decay, t[:n], y[:n], p0=[T2_guess, 2.0, 0.0],
+                            bounds=([0.1*(t[1]-t[0]), 0.5, 0.0], [1e3*t[-1], 4.0, 0.1]), maxfev=10000)
+        T2 = popt[0]
+    except (RuntimeError, ValueError):
+        T2 = T2_guess #fit failed, falling back on the 1/e time
+ 
+    if i_e > 0 and i_e < 5:
+        print(f'Warning: decay at T2 ~ {T2_guess:.2g} ns resolved by only {i_e} time steps, use a finer time grid')
+ 
+    return T2*1e-9 #back to seconds
 
 def simulate_telegraph_decoherence(state_0, state_1, A_q, A_s, charge_operator, spin_operator, L, M, Nt, lf, hf, Y, tau, t_values, N_e):
     '''
@@ -63,6 +85,7 @@ def simulate_telegraph_decoherence(state_0, state_1, A_q, A_s, charge_operator, 
 
     #performing 500 runs to get an average decoherence time
     for run in range(Y):
+        np.random.seed(run) #setting the seed for reproducibility
         tn_q = TelegraphNoise(A_q, charge_operator, L, M, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
         tn_s = TelegraphNoise(A_s, spin_operator, L, M, Nt, lf, hf, state_0, state_1) #Defining the telegraph noise
 
@@ -90,6 +113,9 @@ def simulate_telegraph_decoherence(state_0, state_1, A_q, A_s, charge_operator, 
 
     rho_01_q_average = np.mean(0.5*np.exp(-2j*cumulative_phase_q), axis=0) #Average time evolution over the runs
     rho_01_s_average = np.mean(0.5*np.exp(-2j*cumulative_phase_s), axis=0) #Average time evolution over the runs
+
+    plt.plot(t_values, np.abs(rho_01_q_average), label='Charge noise')
+    plt.plot(t_values, np.abs(rho_01_s_average), label='Spin noise')
 
     #Fitting to the exponential decay function
     T2R_q = find_T2(t_values, rho_01_q_average) #Extracting T2 from the fit parameters
@@ -163,7 +189,7 @@ def diagonalize_subspace(state_0, state_1):
 '''
 --------------------------------------------------------
 REPRODUCING FIGURE 5 FROM THE PAPER BELOW HERE.
-RAMSEY AND HAHN ECHO EXPERIMENT FOR R=0.0 AND R=0.03 
+RAMSEY AND HAHN ECHO EXPERIMENT FOR R=0.0 AND R=0.06 
 WITH CHARGE AND SPIN FLUCTUATORS SEPERATELY.
 --------------------------------------------------------
 '''
@@ -171,10 +197,10 @@ WITH CHARGE AND SPIN FLUCTUATORS SEPERATELY.
 t = 1.0 * ev            #Hopping amplitude
 alpha = 1e-1*t          #Spin-orbit
 alpha_prime = 1e-2*t    #Interband spin-orbit
-mu = -2.01*t            #Chemical potential. Here different from printed paper to work
+mu = -1.99*t            #Chemical potential. Here different from printed paper to work
 mu_prime = 1e-2*t       #Second band chemical potential
 M = 1000                #Number of sites for left and right
-L = 300                 #Number of sites for the link
+L = 200                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
 Bz = 0.0                #Zeeman field
@@ -187,16 +213,16 @@ spin_operator = sigmaz@tauz
 lf = 10 * 10**6 #Lower frequency cutoff in Hz
 hf = 1e9 #Upper frequency cutoff in Hz -> should be 1e2*lf
 dt = 1/(hf*10) #Time step for simulation
-A_q = 110e9 #F in paper
+A_q = 100e9 #F in paper
 A_s = 3e9 #200GHz
 Y = 500 #number of simulations to run
 N_e = 200 #Number of taus to simulate for in Hahn echo
 
-phi_values = np.linspace(1e-1, np.pi-1e-1, 21) #Varying phi from 0 to 2pi
+phi_values = np.linspace(1e-1, np.pi-1e-1, 19) #Varying phi from 0 to 2pi
 t_values = np.arange(0, tau, dt) #Time values for the simulation
 
 #%%
-'''
+''' 
 Varying phi and calculating T2 for r = 0.00
 '''
 
@@ -262,12 +288,12 @@ for phi in tqdm(phi_values):
 
 #%%
 '''
-Varying phi and calculating T2 for r=0.03
+Varying phi and calculating T2 for r=0.06
 '''
 
-print("Performing simulation for r=0.03:")
+print("Performing simulation for r=0.06:")
 
-r = 0.03 #Reflection coefficient of interfaces
+r = 0.06 #Reflection coefficient of interfaces
 
 T2R_charge_impure_phi = [] #Ramsey decoherence times for charge noise
 T2R_spin_impure_phi = [] #Ramsey decoherence times for spin noise
@@ -328,48 +354,69 @@ for phi in tqdm(phi_values):
 '''
 Plotting the results, i.e. Figure 5 from the paper.
 '''
-plt.figure(figsize=(8, 4))
-inverse_T2R_pure = 1/np.array(T2R_charge_pure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2R_impure = 1/np.array(T2R_charge_impure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2E_pure = 1/np.array(T2E_charge_pure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2E_impure = 1/np.array(T2E_charge_impure_phi) * 1e-9 #Converting to ns^-1
+# Plotting inverse charge decoherence times
+inverse_T2R_charge_pure = 1 / np.array(T2R_charge_pure_phi) * 1e-9
+inverse_T2R_charge_impure = 1 / np.array(T2R_charge_impure_phi) * 1e-9
+inverse_T2E_charge_pure = 1 / np.array(T2E_charge_pure_phi) * 1e-9
+inverse_T2E_charge_impure = 1 / np.array(T2E_charge_impure_phi) * 1e-9
 
-plt.scatter(phi_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
-plt.scatter(phi_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
-plt.scatter(phi_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
-plt.scatter(phi_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
 
-plt.plot(phi_values, np.array(charge_diffs_pure)*(np.max(inverse_T2R_pure)/np.max(charge_diffs_pure)), linestyle='--', color='tab:blue')
-plt.plot(phi_values, np.array(charge_diffs_impure)*(np.max(inverse_T2R_impure)/np.max(charge_diffs_impure)), linestyle='-', color='tab:blue')
-plt.xlabel(r'$\Phi$')
-plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
-plt.xticks([0, np.pi], [r'$0$', r'$\pi$'])
-plt.grid()
+# Charge differences, rescaled to the Ramsey data
+ax.plot(phi_values, np.array(charge_diffs_pure) * (np.max(inverse_T2R_charge_pure) / np.max(charge_diffs_pure)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(phi_values, np.array(charge_diffs_impure) * (np.max(inverse_T2R_charge_impure) / np.max(charge_diffs_impure)), linestyle='-', color='tab:blue', zorder=1)
+
+# Hahn echo
+ax.scatter(phi_values, inverse_T2E_charge_pure, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(phi_values, inverse_T2E_charge_impure, marker='s', s=14, color='tab:orange', zorder=2)
+
+# Ramsey
+ax.scatter(phi_values, inverse_T2R_charge_pure, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(phi_values, inverse_T2R_charge_impure, marker='o', s=14, color='tab:blue', zorder=3)
+
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xticks([0, np.pi / 2, np.pi], labels=[r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(0, np.pi)
+
+fig.savefig('./plots/decoherence_charge_phi_variation.pdf', format='pdf')
 plt.show()
 
-plt.figure(figsize=(8, 4))
-inverse_T2R_pure = 1/np.array(T2R_spin_pure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2R_impure = 1/np.array(T2R_spin_impure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2E_pure = 1/np.array(T2E_spin_pure_phi) * 1e-9 #Converting to ns^-1
-inverse_T2E_impure = 1/np.array(T2E_spin_impure_phi) * 1e-9 #Converting to ns^-1
 
-plt.scatter(phi_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
-plt.scatter(phi_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
-plt.scatter(phi_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
-plt.scatter(phi_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
+# Plotting inverse spin decoherence times
+inverse_T2R_spin_pure = 1 / np.array(T2R_spin_pure_phi) * 1e-9
+inverse_T2R_spin_impure = 1 / np.array(T2R_spin_impure_phi) * 1e-9
+inverse_T2E_spin_pure = 1 / np.array(T2E_spin_pure_phi) * 1e-9
+inverse_T2E_spin_impure = 1 / np.array(T2E_spin_impure_phi) * 1e-9
 
-plt.plot(phi_values, np.array(spin_diffs_pure)*(np.max(inverse_T2R_pure)/np.max(spin_diffs_pure)), linestyle='--', color='tab:blue')
-plt.plot(phi_values, np.array(spin_diffs_impure)*(np.max(inverse_T2R_impure)/np.max(spin_diffs_impure)), linestyle='-', color='tab:blue')
-plt.xlabel(r'$\Phi$')
-plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
-plt.xticks([0, np.pi], [r'$0$', r'$\pi$'])
-plt.grid()
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+
+# Spin differences, rescaled to the Ramsey data
+ax.plot(phi_values, np.array(spin_diffs_pure) * (np.max(inverse_T2R_spin_pure) / np.max(spin_diffs_pure)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(phi_values, np.array(spin_diffs_impure) * (np.max(inverse_T2R_spin_impure) / np.max(spin_diffs_impure)), linestyle='-', color='tab:blue', zorder=1)
+
+# Hahn echo
+ax.scatter(phi_values, inverse_T2E_spin_pure, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(phi_values, inverse_T2E_spin_impure, marker='s', s=14, color='tab:orange', zorder=2)
+
+# Ramsey
+ax.scatter(phi_values, inverse_T2R_spin_pure, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(phi_values, inverse_T2R_spin_impure, marker='o', s=14, color='tab:blue', zorder=3)
+
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xticks([0, np.pi / 2, np.pi], labels=[r'$0$', r'$\pi/2$', r'$\pi$'])
+ax.set_xlim(0, np.pi)
+
+fig.savefig('./plots/decoherence_spin_phi_variation.pdf', format='pdf')
 plt.show()
 # %%
 '''
 --------------------------------------------------------
-REPRODUCING FIGURE 5 FROM THE PAPER BELOW HERE.
-RAMSEY AND HAHN ECHO EXPERIMENT FOR R=0.0 AND R=0.03 
+REPRODUCING FIGURE 6 FROM THE PAPER BELOW HERE.
+RAMSEY AND HAHN ECHO EXPERIMENT FOR R=0.0 AND R=0.06 
 WITH CHARGE AND SPIN FLUCTUATORS SEPERATELY.
 --------------------------------------------------------
 '''
@@ -377,7 +424,7 @@ WITH CHARGE AND SPIN FLUCTUATORS SEPERATELY.
 #System parameters
 phi = 0.0   #Phase difference across the junction
 Bz = 0.0
-mu_values = np.linspace(-2.025, -2.00, 42)*t #mu values to sweep over
+mu_values = np.linspace(-2.005, -1.98, 42)*t #mu values to sweep over
 
 #%%
 '''
@@ -449,11 +496,11 @@ for mu in tqdm(mu_values):
 #%%
 
 '''
-Varying mu and calculating T2 for r=0.03.
+Varying mu and calculating T2 for r=0.06.
 '''
 
 #changing the reflectivity
-r = 0.03 
+r = 0.06 
 
 #Lists to store decoherence times
 T2R_charge_impure_mu = [] #Ramsey decoherence times for charge noise
@@ -519,22 +566,34 @@ for mu in tqdm(mu_values):
 '''
 Plotting Figure 6 from the paper.
 '''
-plt.figure(figsize=(8, 4))
-inverse_T2R_pure = 1/np.array(T2R_spin_pure_mu) * 1e-9 #Converting to ns^-1
-inverse_T2E_pure = 1/np.array(T2E_spin_pure_mu) * 1e-9 #Converting to ns^-1
-inverse_T2R_impure = 1/np.array(T2R_spin_impure_mu) * 1e-9 #Converting to ns^-1
-inverse_T2E_impure = 1/np.array(T2E_spin_impure_mu) * 1e-9 #Converting to ns^-1
-plt.scatter(mu_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
-plt.scatter(mu_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
-plt.plot(mu_values, np.array(spin_diffs_pure_mu)*(np.max(inverse_T2R_pure)/np.max(spin_diffs_pure_mu)), linestyle='--', color='tab:blue')
-plt.scatter(mu_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
-plt.scatter(mu_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
-plt.plot(mu_values, np.array(spin_diffs_impure_mu)*(np.max(inverse_T2R_impure)/np.max(spin_diffs_impure_mu)), linestyle='-', color='tab:blue')
-plt.xlabel(r'$\mu$')
-plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
-plt.xlim(-2.025*t, -2.00*t)
-plt.gca().invert_xaxis()
-plt.grid()
+inverse_T2R_pure = 1 / np.array(T2R_spin_pure_mu) * 1e-9
+inverse_T2E_pure = 1 / np.array(T2E_spin_pure_mu) * 1e-9
+inverse_T2R_impure = 1 / np.array(T2R_spin_impure_mu) * 1e-9
+inverse_T2E_impure = 1 / np.array(T2E_spin_impure_mu) * 1e-9
+delta_mu_values = mu_values / t + 2.00
+
+fig, ax = plt.subplots(figsize=(5.8, 1.93))
+fig.subplots_adjust(left=0.4 / 2.9, right=1 - 0.2 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+
+# Spin differences, rescaled to the Ramsey data
+ax.plot(delta_mu_values, np.array(spin_diffs_pure_mu) * (np.max(inverse_T2R_pure) / np.max(spin_diffs_pure_mu)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(delta_mu_values, np.array(spin_diffs_impure_mu) * (np.max(inverse_T2R_impure) / np.max(spin_diffs_impure_mu)), linestyle='-', color='tab:blue', zorder=1)
+
+# Hahn echo
+ax.scatter(delta_mu_values, inverse_T2E_pure, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(delta_mu_values, inverse_T2E_impure, marker='s', s=14, color='tab:orange', zorder=2)
+
+# Ramsey
+ax.scatter(delta_mu_values, inverse_T2R_pure, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(delta_mu_values, inverse_T2R_impure, marker='o', s=14, color='tab:blue', zorder=3)
+
+ax.set_xlabel(r'$\delta\mu$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(-0.005, 0.02)
+ax.set_xticks([-0.005, 0, 0.02], labels=[r'$-\mu_1$', r'$0$', r'$\mu_2$'])
+ax.invert_xaxis()
+
+fig.savefig('./plots/decoherence_spin_mu_variation.pdf', format='pdf')
 plt.show()
 # %%
 '''
@@ -543,7 +602,7 @@ REPRODUCING FIGURE 7 FROM THE PAPER BELOW HERE.
 --------------------------------------------------------
 '''
 phi = 0.0
-mu = -2.01*t
+mu = -1.99*t
 
 Bz_values = np.linspace(1e-6*t, Delta/10, 21) #Varying Bz avoiding 0 bcs of degeneracy.
 
@@ -615,10 +674,10 @@ for Bz in tqdm(Bz_values):
 
 #%%
 '''
-Varying Bz and calculating T2 for r=0.03.
+Varying Bz and calculating T2 for r=0.06.
 '''
 
-r = 0.03
+r = 0.06
 
 #Lists to store decoherence times
 T2R_charge_impure_Bz = [] #Ramsey decoherence times for charge noise
@@ -682,39 +741,54 @@ for Bz in tqdm(Bz_values):
 '''
 Plotting Figure 7 from the paper.
 '''
-#plotting for charge
-plt.figure(figsize=(8, 4))
-inverse_T2R_pure = 1/np.array(T2R_charge_pure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2E_pure = 1/np.array(T2E_charge_pure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2R_impure = 1/np.array(T2R_charge_impure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2E_impure = 1/np.array(T2E_charge_impure_Bz) * 1e-9 #Converting to ns^-1
-plt.scatter(Bz_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
-plt.plot(Bz_values, np.array(charge_diffs_pure_Bz)*(np.max(inverse_T2R_pure)/np.max(charge_diffs_pure_Bz)), linestyle='--', color='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
-plt.plot(Bz_values, np.array(charge_diffs_impure_Bz)*(np.max(inverse_T2R_impure)/np.max(charge_diffs_impure_Bz)), linestyle='-', color='tab:blue')
-plt.xlabel(r'$B_z$')
-plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
-plt.grid()
+# Plotting for charge
+inverse_T2R_pure = 1 / np.array(T2R_charge_pure_Bz) * 1e-9
+inverse_T2E_pure = 1 / np.array(T2E_charge_pure_Bz) * 1e-9
+inverse_T2R_impure = 1 / np.array(T2R_charge_impure_Bz) * 1e-9
+inverse_T2E_impure = 1 / np.array(T2E_charge_impure_Bz) * 1e-9
+
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+
+ax.plot(Bz_values, np.array(charge_diffs_pure_Bz) * (np.max(inverse_T2R_pure) / np.max(charge_diffs_pure_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(Bz_values, np.array(charge_diffs_impure_Bz) * (np.max(inverse_T2R_impure) / np.max(charge_diffs_impure_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(Bz_values, inverse_T2E_pure, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2E_impure, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2R_pure, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(Bz_values, inverse_T2R_impure, marker='o', s=14, color='tab:blue', zorder=3)
+
+ax.set_xlabel(r'$B_z$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(Bz_values[0], Bz_values[-1])
+ax.set_xticks([Bz_values[0], Bz_values[-1]], labels=[r'$0$', r'$\Delta/10$'])
+
+fig.savefig('./plots/decoherence_charge_Bz_variation.pdf', format='pdf')
 plt.show()
 
 
-#plotting for spins
-plt.figure(figsize=(8, 4))
-inverse_T2R_pure = 1/np.array(T2R_spin_pure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2E_pure = 1/np.array(T2E_spin_pure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2R_impure = 1/np.array(T2R_spin_impure_Bz) * 1e-9 #Converting to ns^-1
-inverse_T2E_impure = 1/np.array(T2E_spin_impure_Bz) * 1e-9 #Converting to ns^-1
-plt.scatter(Bz_values, np.array(inverse_T2R_pure), marker='o', facecolors='none', edgecolors='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2E_pure), marker='s', facecolors='none', edgecolors='tab:orange')
-plt.plot(Bz_values, np.array(spin_diffs_pure_Bz)*(np.max(inverse_T2R_pure)/np.max(spin_diffs_pure_Bz)), linestyle='--', color='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2R_impure), marker='o', color='tab:blue')
-plt.scatter(Bz_values, np.array(inverse_T2E_impure), marker='s', color='tab:orange')
-plt.plot(Bz_values, np.array(spin_diffs_impure_Bz)*(np.max(inverse_T2R_impure)/np.max(spin_diffs_impure_Bz)), linestyle='-', color='tab:blue')
-plt.xlabel(r'$B_z$')
-plt.ylabel(r'$1/T_2 \; [ns^{-1}]$')
-plt.grid()
+# Plotting for spin
+inverse_T2R_pure = 1 / np.array(T2R_spin_pure_Bz) * 1e-9
+inverse_T2E_pure = 1 / np.array(T2E_spin_pure_Bz) * 1e-9
+inverse_T2R_impure = 1 / np.array(T2R_spin_impure_Bz) * 1e-9
+inverse_T2E_impure = 1 / np.array(T2E_spin_impure_Bz) * 1e-9
+
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+
+ax.plot(Bz_values, np.array(spin_diffs_pure_Bz) * (np.max(inverse_T2R_pure) / np.max(spin_diffs_pure_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(Bz_values, np.array(spin_diffs_impure_Bz) * (np.max(inverse_T2R_impure) / np.max(spin_diffs_impure_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(Bz_values, inverse_T2E_pure, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2E_impure, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(Bz_values, inverse_T2R_pure, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(Bz_values, inverse_T2R_impure, marker='o', s=14, color='tab:blue', zorder=3)
+
+ax.set_xlabel(r'$B_z$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(Bz_values[0], Bz_values[-1])
+ax.set_xticks([Bz_values[0], Bz_values[-1]], labels=[r'$0$', r'$\Delta/10$'])
+ax.set_ylim(0,0.35)
+
+fig.savefig('./plots/decoherence_spin_Bz_variation.pdf', format='pdf')
 plt.show()
 
 # %%
@@ -740,7 +814,7 @@ alpha = realistic_parameters['alpha']
 alpha_prime = realistic_parameters['alpha_prime']
 mu_prime = realistic_parameters['mu_prime']
 
-Bz_70mT = 2.1e-4*t
+Bz_70mT = realistic_parameters['Bz70mT']
 
 Bz_values = np.linspace(1e-7, Bz_70mT, 21) #Varying Bz 
 
@@ -870,34 +944,38 @@ for Bz in tqdm(Bz_values):
 Plotting Figure 9 from the paper.
 '''
 
-#Magnetic fluctuators above and charge fluctuators below
-fig, axs = plt.subplots(2, 1, figsize=(8, 8), sharex=True)
-#plotting for charge
-axs[0].scatter(Bz_values, 1/np.array(T2R_charge_p0_real_Bz) * 1e-9, marker='o', facecolors='none', edgecolors='tab:blue', label=r'$\phi = 0$')
-axs[0].scatter(Bz_values, 1/np.array(T2R_charge_p1_real_Bz) * 1e-9, marker='o', color='tab:blue', label=r'$\phi = -\pi/2$')
-axs[0].scatter(Bz_values, 1/np.array(T2E_charge_p0_real_Bz) * 1e-9, marker='s', facecolors='none', edgecolors='tab:orange', label=r'$\phi = 0$')
-axs[0].scatter(Bz_values, 1/np.array(T2E_charge_p1_real_Bz) * 1e-9, marker='s', color='tab:orange', label=r'$\phi = -\pi/2$')
-axs[0].plot(Bz_values, np.array(charge_diffs_p0_real_Bz)*(np.max(1/np.array(T2R_charge_p0_real_Bz   )* 1e-9)/np.max(charge_diffs_p0_real_Bz)), linestyle='--', color='tab:blue')
-axs[0].plot(Bz_values, np.array(charge_diffs_p1_real_Bz)*(np.max(1/np.array(T2R_charge_p1_real_Bz   )* 1e-9)/np.max(charge_diffs_p1_real_Bz)), linestyle='-', color='tab:blue')
-axs[0].set_ylabel(r'$1/T_2 \; [ns^{-1}]$')
-axs[0].set_title('Charge Fluctuators')
-axs[0].grid()
-axs[0].set_ylim(0, 0.2)
+# Plotting for charge
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.plot(Bz_values, np.array(charge_diffs_p0_real_Bz) * (np.max(1 / np.array(T2R_charge_p0_real_Bz) * 1e-9) / np.max(charge_diffs_p0_real_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(Bz_values, np.array(charge_diffs_p1_real_Bz) * (np.max(1 / np.array(T2R_charge_p1_real_Bz) * 1e-9) / np.max(charge_diffs_p1_real_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(Bz_values, 1 / np.array(T2E_charge_p0_real_Bz) * 1e-9, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(Bz_values, 1 / np.array(T2E_charge_p1_real_Bz) * 1e-9, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(Bz_values, 1 / np.array(T2R_charge_p0_real_Bz) * 1e-9, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(Bz_values, 1 / np.array(T2R_charge_p1_real_Bz) * 1e-9, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$B_z \;[\mathrm{mT}]$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(Bz_values[0], Bz_values[-1])
+ax.set_xticks([Bz_values[0], Bz_values[-1]], labels=[r'$0$', r'$70$'])
+fig.savefig('./plots/decoherence_charge_realistic_Bz_variation.pdf', format='pdf')
+plt.show()
 
-#plotting for spin
-axs[1].scatter(Bz_values, 1/np.array(T2R_spin_p0_real_Bz) * 1e-9, marker='o', facecolors='none', edgecolors='tab:blue', label=r'$\phi = 0$')
-axs[1].scatter(Bz_values, 1/np.array(T2R_spin_p1_real_Bz) * 1e-9, marker='o', color='tab:blue', label=r'$\phi = -\pi/2$')
-axs[1].scatter(Bz_values, 1/np.array(T2E_spin_p0_real_Bz) * 1e-9, marker='s', facecolors='none', edgecolors='tab:orange', label=r'$\phi = 0$')
-axs[1].scatter(Bz_values, 1/np.array(T2E_spin_p1_real_Bz) * 1e-9, marker='s', color='tab:orange', label=r'$\phi = -\pi/2$')
-axs[1].plot(Bz_values, np.array(spin_diffs_p0_real_Bz)*(np.max(1/np.array(T2R_spin_p0_real_Bz   )* 1e-9)/np.max(spin_diffs_p0_real_Bz)), linestyle='--', color='tab:blue')
-axs[1].plot(Bz_values, np.array(spin_diffs_p1_real_Bz)*(np.max(1/np.array(T2R_spin_p1_real_Bz   )* 1e-9)/np.max(spin_diffs_p1_real_Bz)), linestyle='-', color='tab:blue')
-axs[1].set_ylabel(r'$1/T_2 \; [ns^{-1}]$')
-axs[1].set_title('Spin Fluctuators')
-axs[1].grid()
-axs[1].set_ylim(0, 0.2)
 
-plt.xlabel(r'$B_z$')
-plt.tight_layout()
+# Plotting for spin
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.plot(Bz_values, np.array(spin_diffs_p0_real_Bz) * (np.max(1 / np.array(T2R_spin_p0_real_Bz) * 1e-9) / np.max(spin_diffs_p0_real_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(Bz_values, np.array(spin_diffs_p1_real_Bz) * (np.max(1 / np.array(T2R_spin_p1_real_Bz) * 1e-9) / np.max(spin_diffs_p1_real_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(Bz_values, 1 / np.array(T2E_spin_p0_real_Bz) * 1e-9, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(Bz_values, 1 / np.array(T2E_spin_p1_real_Bz) * 1e-9, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(Bz_values, 1 / np.array(T2R_spin_p0_real_Bz) * 1e-9, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(Bz_values, 1 / np.array(T2R_spin_p1_real_Bz) * 1e-9, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$B_z \;[\mathrm{mT}]$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xlim(Bz_values[0], Bz_values[-1])
+ax.set_xticks([Bz_values[0], Bz_values[-1]], labels=[r'$0$', r'$70$'])
+ax.set_ylim(0, 0.4)
+fig.savefig('./plots/decoherence_spin_realistic_Bz_variation.pdf', format='pdf')
 plt.show()
 # %%
 '''
@@ -905,7 +983,7 @@ Varying phi and finding T2 with realistic parameters.
 Reproducing Figure 10 from the paper.
 '''
 
-phi_vals = np.linspace(-np.pi, np.pi, 41)
+phi_vals = np.linspace(-np.pi, np.pi, 21)
 
 #first with bz = 0
 Bz = 0
@@ -940,7 +1018,7 @@ for phi in tqdm(phi_vals):
     energy_1 = eigenvalues[1]
 
     #for Bz = 0 and phi = 0 we get degenerate states, need to diagonalize in projected spin operator.
-    if phi == 0.0: 
+    if phi == 0.0 or phi == -np.pi or phi == np.pi: 
         state_0, state_1 = diagonalize_subspace(state_0, state_1)
 
     #Calculating difference in charge and spin between the two states
@@ -1037,30 +1115,37 @@ for phi in tqdm(phi_vals):
 Plotting Figure 10 from the paper.
 '''
 
-fig, axs = plt.subplots(2, 1, figsize=(8, 8), sharex=True)
-#plotting for charge
-axs[0].scatter(phi_vals, 1/np.array(T2R_charge_B0_real_Bz) * 1e-9, marker='o', facecolors='none', edgecolors='tab:blue', label=r'$B_z = 0$')
-axs[0].scatter(phi_vals, 1/np.array(T2R_charge_B70_real_Bz) * 1e-9, marker='o', color='tab:blue', label=r'$B_z = 70 mT$')
-axs[0].scatter(phi_vals, 1/np.array(T2E_charge_B0_real_Bz) * 1e-9, marker='s', facecolors='none', edgecolors='tab:orange', label=r'$B_z = 0$')
-axs[0].scatter(phi_vals, 1/np.array(T2E_charge_B70_real_Bz) * 1e-9, marker='s', color='tab:orange', label=r'$B_z = 70 mT$')
-axs[0].plot(phi_vals, np.array(charge_diffs_B0_real_Bz)*(np.max(1/np.array(T2R_charge_B0_real_Bz   )* 1e-9)/np.max(charge_diffs_B0_real_Bz)), linestyle='--', color='tab:blue')
-axs[0].plot(phi_vals, np.array(charge_diffs_B70_real_Bz)*(np.max(1/np.array(T2R_charge_B70_real_Bz   )* 1e-9)/np.max(charge_diffs_B70_real_Bz)), linestyle='-', color='tab:blue')
-axs[0].set_ylabel(r'$1/T_2 \; [ns^{-1}]$')
-axs[0].set_title('Charge Fluctuators')
-axs[0].grid()
+# Plotting for charge
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.plot(phi_vals, np.array(charge_diffs_B0_real_Bz) * (np.max(1 / np.array(T2R_charge_B0_real_Bz) * 1e-9) / np.max(charge_diffs_B0_real_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(phi_vals, np.array(charge_diffs_B70_real_Bz) * (np.max(1 / np.array(T2R_charge_B70_real_Bz) * 1e-9) / np.max(charge_diffs_B70_real_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(phi_vals, 1 / np.array(T2E_charge_B0_real_Bz) * 1e-9, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(phi_vals, 1 / np.array(T2E_charge_B70_real_Bz) * 1e-9, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(phi_vals, 1 / np.array(T2R_charge_B0_real_Bz) * 1e-9, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(phi_vals, 1 / np.array(T2R_charge_B70_real_Bz) * 1e-9, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xticks([-np.pi, 0, np.pi], labels=[r'$-\pi$', r'$0$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+fig.savefig('./plots/decoherence_charge_phi_realistic_Bz_variation.pdf', format='pdf')
+plt.show()
 
-#plotting for spin
-axs[1].scatter(phi_vals, 1/np.array(T2R_spin_B0_real_Bz) * 1e-9, marker='o', facecolors='none', edgecolors='tab:blue', label=r'$B_z = 0$')
-axs[1].scatter(phi_vals, 1/np.array(T2R_spin_B70_real_Bz)   * 1e-9, marker='o', color='tab:blue', label=r'$B_z = 70 mT$')
-axs[1].scatter(phi_vals, 1/np.array(T2E_spin_B0_real_Bz) * 1e-9, marker='s', facecolors='none', edgecolors='tab:orange', label=r'$B_z = 0$')
-axs[1].scatter(phi_vals, 1/np.array(T2E_spin_B70_real_Bz) * 1e-9, marker='s', color='tab:orange', label=r'$B_z = 70 mT$')
-axs[1].plot(phi_vals, np.array(spin_diffs_B0_real_Bz)*(np.max(1/np.array(T2R_spin_B0_real_Bz   )* 1e-9)/np.max(spin_diffs_B0_real_Bz)), linestyle='--', color='tab:blue')
-axs[1].plot(phi_vals, np.array(spin_diffs_B70_real_Bz)*(np.max(1/np.array(T2R_spin_B70_real_Bz   )* 1e-9)/np.max(spin_diffs_B70_real_Bz)), linestyle='-', color='tab:blue')
-axs[1].set_ylabel(r'$1/T_2 \; [ns^{-1}]$')
-axs[1].set_title('Spin Fluctuators')
-axs[1].grid()
 
-plt.xlabel(r'$\phi$')
-plt.tight_layout()
+# Plotting for spin
+fig, ax = plt.subplots(figsize=(2.9, 1.93))
+fig.subplots_adjust(left=0.5 / 2.9, right=1 - 0.15 / 2.9, top=1 - 0.08 / 1.93, bottom=0.42 / 1.93)
+ax.plot(phi_vals, np.array(spin_diffs_B0_real_Bz) * (np.max(1 / np.array(T2R_spin_B0_real_Bz) * 1e-9) / np.max(spin_diffs_B0_real_Bz)), linestyle='--', color='tab:blue', zorder=1)
+ax.plot(phi_vals, np.array(spin_diffs_B70_real_Bz) * (np.max(1 / np.array(T2R_spin_B70_real_Bz) * 1e-9) / np.max(spin_diffs_B70_real_Bz)), linestyle='-', color='tab:blue', zorder=1)
+ax.scatter(phi_vals, 1 / np.array(T2E_spin_B0_real_Bz) * 1e-9, marker='s', s=14, facecolors='none', edgecolors='tab:orange', zorder=2)
+ax.scatter(phi_vals, 1 / np.array(T2E_spin_B70_real_Bz) * 1e-9, marker='s', s=14, color='tab:orange', zorder=2)
+ax.scatter(phi_vals, 1 / np.array(T2R_spin_B0_real_Bz) * 1e-9, marker='o', s=14, facecolors='none', edgecolors='tab:blue', zorder=3)
+ax.scatter(phi_vals, 1 / np.array(T2R_spin_B70_real_Bz) * 1e-9, marker='o', s=14, color='tab:blue', zorder=3)
+ax.set_xlabel(r'$\phi$')
+ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
+ax.set_xticks([-np.pi, 0, np.pi], labels=[r'$-\pi$', r'$0$', r'$\pi$'])
+ax.set_xlim(-np.pi, np.pi)
+ax.set_ylim(0, 0.4)
+fig.savefig('./plots/decoherence_spin_phi_realistic_Bz_variation.pdf', format='pdf')
 plt.show()
 # %%

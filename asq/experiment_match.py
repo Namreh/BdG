@@ -30,15 +30,11 @@ a = physical_length/L #Lattice spacing
 alpha = (a / spin_orbit_length)*t
 alpha_prime = (16*a**2 / (3*physical_width*spin_orbit_length))*t
 mu_prime = (3*np.pi**2* a**2 /(2*physical_width**2))*t
-print(f"alpha: {alpha}, alpha_prime: {alpha_prime}, mu_prime: {mu_prime}")
 
-#mu and r was chosen to match experimental data. Here we may change values
-offset = (2e-3*eV/h)/(50e12) #this is offset from -2t to match 2meV
-mu = -(2+offset)*t #Chemical potential
-r = 0.05 #Reduced transmittivity
-
-#Then Bz is recognized as physical magnetic field by comparison of qubit frequency.
-Bz = 2.3e-4*t #This is 70mT in the paper.
+#Matching the frequency of experiments
+mu = -1.9901*t
+r = 0.1
+Bz = 1.612e-4*t
 
 #defining the realistics parameters in a dictionary for export
 realistic_parameters = {
@@ -170,7 +166,7 @@ if __name__ == "__main__":
         charge_differences_17mT.append(charge_difference_17mT)
 
         #for Bz = 0mT
-        H_0mT = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, 0, r, M, L, phi, Delta)
+        H_0mT = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, 1e-9*t, r, M, L, phi, Delta)
         eigenvalues_0mT, eigenstates_0mT = H_0mT.diagonalize(k=12)
         which_0mT = eigenvalues_0mT >= 0
         eigenvalues_0mT = eigenvalues_0mT[which_0mT]
@@ -192,16 +188,18 @@ if __name__ == "__main__":
         charge_q1_0mT = charge_expectation(q1_0mT)
         charge_difference_0mT = np.abs(charge_q1_0mT - charge_q0_0mT)
         charge_differences_0mT.append(charge_difference_0mT)
-    
+    #%%
     #plot the resulting spectrum of qubit frequencies
     #three plots in one -> corresponds to FIGURE 8 in the paper
-    fig, axs = plt.subplots(3, 1, figsize=(8, 5), sharex=True)
+    
+    fig, axs = plt.subplots(3, 1, figsize=(5.8, 2.9), sharex=True)
+    fig.subplots_adjust(left=0.5 / 5.8, right=1 - 0.2 / 5.8, top=1 - 0.08 / 2.9, bottom=0.42 / 2.9)
     axs[0].plot(phi_vals, qubit_frequencies, color='tab:blue', linestyle='-')
     axs[0].plot(phi_vals, qubit_frequencies_17mT, color='tab:orange', linestyle='dotted')
     axs[0].plot(phi_vals, qubit_frequencies_0mT, color='tab:green', linestyle='--')
     axs[1].plot(phi_vals, spin_differences, color='tab:blue', linestyle='-')
-    axs[1].plot(phi_vals, spin_differences_17mT, color='tab:orange', linestyle='dotted')
     axs[1].plot(phi_vals, spin_differences_0mT, color='tab:green', linestyle='--')
+    axs[1].plot(phi_vals, spin_differences_17mT, color='tab:orange', linestyle='dotted')
     axs[2].plot(phi_vals, charge_differences, color='tab:blue', linestyle='-')
     axs[2].plot(phi_vals, charge_differences_17mT, color='tab:orange', linestyle='dotted')
     axs[2].plot(phi_vals, charge_differences_0mT, color='tab:green', linestyle='--')
@@ -211,10 +209,27 @@ if __name__ == "__main__":
     axs[1].grid()
     axs[2].set_ylabel(r'$\delta q$')
     axs[2].grid()
+    axs[0].set_ylim([0, 13])
+    axs[1].set_ylim([1.2, 1.35])
+    axs[2].set_ylim([0, 0.03])
     plt.xlabel(r'$\Phi$')
     plt.xticks([-np.pi, 0, np.pi], [r'$-\pi$', r'$0$', r'$\pi$'])
     plt.xlim([-np.pi, np.pi])
     plt.grid()
+    for ax, label, y in zip(axs,[r'$(a)$', r'$(b)$', r'$(c)$'],[0.6, 0.6, 0.85]):
+        ax.text(0.02, y, label, transform=ax.transAxes, ha='left', va='top')
+
+    plt.savefig('./plots/qubit_frequency_and_spin_charge_differences.pdf', format='pdf')
     plt.show()
+
+    #print the qubit frequency at the point closes to phi = 0 for Bz = 70mT
+    print(f"Qubit frequency at phi = 0 for Bz = 70mT: {qubit_frequencies_70mT[np.argmin(np.abs(phi_vals))]} GHz")
+
+    #print qubit frequency at the point closest to phi = -pi/2 for Bz = 17mT
+    print(f"Qubit frequency at phi = -pi/2 for Bz = 17mT: {qubit_frequencies_17mT[np.argmin(np.abs(phi_vals + np.pi/2))]} GHz")
+
+    #print qubit frequency at the point closest to phi = pi/2 for Bz = 17mT
+    print(f"Qubit frequency at phi = pi/2 for Bz = 17mT: {qubit_frequencies_17mT[np.argmin(np.abs(phi_vals - np.pi/2))]} GHz")
+
 
 # %%

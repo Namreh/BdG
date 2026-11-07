@@ -344,10 +344,10 @@ alpha_prime = 0.008961702723517468      #Interband spin-orbit
 mu = -2.01              #Chemical potential
 mu_prime = 0.012438064777680351         #Second band chemical potential
 Delta = 2e-3            #Pairing strength
-Bz = 0#2e-4                #Zeeman field
+Bz = 0#2e-4             #Zeeman field
 
 def Hk(k):
-    return (2*t*np.cos(k)+mu)*tauz + 2*alpha*np.sin(k)*sigmaz + mu_prime*subband_select@tauz + alpha_prime*sigmay@tauz@rhoy + Bz*sigmaz@tauz
+    return (2*t*np.cos(k)+mu)*tauz + 2*alpha*np.sin(k)*sigmaz + mu_prime*subband_select@tauz + alpha_prime*sigmax@tauz@rhoy + Bz*sigmaz@tauz
 
 k_values = np.linspace(-np.pi/10, np.pi/10, 5000)
 
