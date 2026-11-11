@@ -47,7 +47,7 @@ def find_T2(tau_values, rho_01_average, floor=0.1, min_points=6):
     return T2*1e-9 #back to seconds
 
 
-def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators, seed=42, long_range=False):
+def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators, seed=42, long_range=False, mean_coupling = False):
     end_time = 1e-7
     steps = 1000
     dt = end_time / steps
@@ -62,8 +62,7 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     for _ in range(20):
         #create spin bath system
         if not long_range:
-            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
-
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng, mean_coupling=mean_coupling)
         else:
             system = LongRangeSpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
 
@@ -85,7 +84,7 @@ def simulate_spinbath_decoherence(N_I, q0, q1, E0, E1, M, L, mean_An, var_An, me
     for _ in range(20):
         #create spin bath system
         if not long_range:
-            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
+            system = SpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng, mean_coupling=mean_coupling)
         else:
             system = LongRangeSpinBathSystem(N_I=N_I, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, rng=rng)
             
@@ -590,7 +589,7 @@ Analysis of b_mn dependence of T2. We create a log plot of T2 vs avg b_mn.
 '''
 T2E_values_b = []
 T2R_values_b = []
-b_values = np.logspace(1, 12, 100) #varying bn from 1 MHz to 10 GHz
+b_values = np.logspace(1, 12, 25) #varying bn from 1 MHz to 10 GHz
 
 #reseting parameters
 from experiment_match import realistic_parameters
@@ -616,7 +615,6 @@ var_An = 4e9 #4 GHz
 mean_omegan = 0.6e3 #1 GHz
 var_omegan = 0.1e3 #1 GHz
 operators = SpinBathOperators(N_I=7)
-
 
 for mean_bn in tqdm(b_values):
     H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
@@ -644,28 +642,110 @@ for mean_bn in tqdm(b_values):
     
     T2R_values_b.append(T2R)
     T2E_values_b.append(T2E)
+
+#Doing exactly the same only for An the same for all nuclei
+mean_An = 4e9 #4 GHz
+var_An = 0 #4 GHz
+mean_omegan = 0.6e3 #1 GHz
+var_omegan = 0.1e3 #1 GHz
+operators = SpinBathOperators(N_I=7)
+
+T2R_values_b_const = []
+T2E_values_b_const = []
+
+for mean_bn in tqdm(b_values):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    var_bn = 0.5*mean_bn #4 GHz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
+    
+    T2R_values_b_const.append(T2R)
+    T2E_values_b_const.append(T2E)
+
+
+#Doing exactly the same only with effective An = mean effective An
+mean_An = 4e9 #4 GHz
+var_An = 0 #4 GHz
+mean_omegan = 0.6e3 #1 GHz
+var_omegan = 0.1e3 #1 GHz
+operators = SpinBathOperators(N_I=7)
+
+T2R_values_b_mean_eff = []
+T2E_values_b_mean_eff = []
+
+for mean_bn in tqdm(b_values):
+    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
+
+    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
+
+    #Sort eigenvalues and states
+    sort = np.argsort(eigenvalues)
+    eigenvalues = eigenvalues[sort]
+    eigenstates = eigenstates[:, sort]
+
+    #Keep only positive
+    keep = np.where(eigenvalues > 0)[0]
+    eigenvalues = eigenvalues[keep]
+    eigenstates = eigenstates[:, keep]
+
+    q0 = eigenstates[:, 0]
+    q1 = eigenstates[:, 1]
+    E0 = eigenvalues[0]*50e12 #Hz
+    E1 = eigenvalues[1]*50e12 #Hz
+
+    var_bn = 0.5*mean_bn #4 GHz
+
+    T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, mean_coupling=True)
+    
+    T2R_values_b_mean_eff.append(T2R)
+    T2E_values_b_mean_eff.append(T2E)
 # %%
 #plotting the resulting T2 values as a function of avg bn with log scale on the x axis
 
 #convert to 1/T2 values in ns^-1
 inverse_T2R_values_b = 1/np.array(T2R_values_b) * 1e-9 #convert from s^-1 to ns^-1
 inverse_T2E_values_b = 1/np.array(T2E_values_b) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2R_values_b_const = 1/np.array(T2R_values_b_const) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2E_values_b_const = 1/np.array(T2E_values_b_const) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2R_values_b_mean_eff = 1/np.array(T2R_values_b_mean_eff) * 1e-9 #convert from s^-1 to ns^-1
+inverse_T2E_values_b_mean_eff = 1/np.array(T2E_values_b_mean_eff) * 1e-9 #convert from s^-1 to ns^-1
 
 fig, ax = plt.subplots(figsize=(2.9, 1.93))
 fig.subplots_adjust(
-    left=0.4 / 2.9,
-    right=1 - 0.2 / 2.9,
+    left=0.5 / 2.9,
+    right=1 - 0.15 / 2.9,
     top=1 - 0.08 / 1.93,
     bottom=0.42 / 1.93,
 )
 
 ax.plot(b_values, inverse_T2R_values_b, label='Ramsey', color='tab:blue')
 ax.plot(b_values, inverse_T2E_values_b, label='Hahn echo', color='tab:orange')
+ax.plot(b_values, inverse_T2R_values_b_const, label=r'Ramsey (constant $A_n$)', color='tab:blue', linestyle='--')
+ax.plot(b_values, inverse_T2E_values_b_const, label=r'Hahn echo (constant $A_n$)', color='tab:orange', linestyle='--')
+ax.plot(b_values, inverse_T2R_values_b_mean_eff, label=r'Ramsey (mean effective $A_n$)', color='tab:blue', linestyle='dotted')
+ax.plot(b_values, inverse_T2E_values_b_mean_eff, label=r'Hahn echo (mean effective $A_n$)', color='tab:orange', linestyle='dotted')
 
 ax.set_xscale('log')
 ax.set_xlabel(r'$\langle b_{mn} \rangle \; [\mathrm{Hz}]$')
 ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
-ax.legend()
 
 fig.savefig(
     './plots/spinbath_decoherence_b_variation.pdf',

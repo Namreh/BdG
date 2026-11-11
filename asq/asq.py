@@ -317,7 +317,7 @@ class SpinBathSystem:
     Class that encaptures spin bath system. Consists of N_I nuclear spins coupled to a qubit.
     '''
 
-    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators=None, rng=None):
+    def __init__(self, N_I, q0, q1, E0, E1, M, L, mean_An, var_An, mean_bn, var_bn, mean_omegan, var_omegan, operators=None, rng=None, mean_coupling=False):
         '''
         Constructor of SpinBathSystem class.
 
@@ -337,6 +337,7 @@ class SpinBathSystem:
             var_omegan (float): Variance of the nuclear spin frequencies.
             operators (SpinBathOperators): Precomputed spin bath operators. If None, they will be computed.
             rng (np.random.Generator): Random number generator. If None, a new one will be created.
+            mean_coupling (bool): Whether to use the mean coupling values.
         '''
         self.N_I = N_I
         self.q0 = q0
@@ -369,6 +370,9 @@ class SpinBathSystem:
             self.effective_An[i] = d
 
         self.effective_An *= self.An #Multiplying by the sampled An values
+
+        if mean_coupling:
+            self.effective_An = np.mean(self.effective_An) * np.ones_like(self.effective_An) #Using mean coupling values
 
         if operators is None:
             self.operators = SpinBathOperators(N_I)
