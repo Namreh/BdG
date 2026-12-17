@@ -492,8 +492,7 @@ axs[0].axvspan(xmin=0.4e-3*t_conversion, xmax=1.55e-3*t_conversion, color="black
 axs[1].axvspan(xmin=0.4e-3*t_conversion, xmax=1.55e-3*t_conversion, color="black", alpha=0.25)
 axs[0].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion, color="black", alpha=0.25)
 axs[1].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion, color="black", alpha=0.25)
-axs[1].axvspan(xmin=2.2e-3*t_conversion, xmax=3.6e-3*t_conversion,
-               color="black", alpha=0.25)
+
 for ax, label in zip(axs, [r'$(a)$', r'$(b)$']):
     ax.text(
         0.95, 0.45, label,
@@ -501,6 +500,26 @@ for ax, label in zip(axs, [r'$(a)$', r'$(b)$']):
         ha='left',
         va='top',
     )
+
+#adding a descriptive legend
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.legend_handler import HandlerTuple
+axs[0].legend([(Line2D([0], [0], color=colors[0]), Line2D([0], [0], color=colors[1])),
+               tuple(Line2D([0], [0], color=colors[c]) for c in range(2, 6)),
+               Line2D([0], [0], color='tab:pink', linestyle='--')],
+              ['qubit levels', 'higher levels', r'$\Delta$'],
+              loc='lower right', bbox_to_anchor=(0.85, 0.0), ncol=1, frameon=False, handlelength=3,
+              handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)})
+axs[1].legend([Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
+               Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
+               Line2D([0], [0], color='tab:blue', linestyle='-'),
+               Line2D([0], [0], color='k', marker='o', markerfacecolor='none', linestyle='--'),
+               Line2D([0], [0], color='k', marker='o', linestyle='-'),
+               Patch(facecolor='black', alpha=0.25)],
+              ['Ramsey', 'Hahn echo', r'scaled $\delta S_z$', r'$B_z=0$, $\phi=-\pi/2$', r'$B_z^{70\mathrm{mT}}$, $\phi=0$', 'merged with continuum'],
+              loc='upper center', ncol=2, frameon=False, handlelength=2.5, bbox_to_anchor=(0.55, 1.0))
+
 fig.savefig(
     './plots/spinbath_spectrum_and_decoherence_mu_variation.pdf',
     format='pdf',
@@ -744,13 +763,20 @@ ax.plot(b_values, inverse_T2R_values_b_mean_eff, label=r'Ramsey (mean effective 
 ax.plot(b_values, inverse_T2E_values_b_mean_eff, label=r'Hahn echo (mean effective $A_n$)', color='tab:orange', linestyle='dotted')
 
 ax.set_xscale('log')
+ax.set_xlim(b_values[0], b_values[-1])
 ax.set_xlabel(r'$\langle b_{mn} \rangle \; [\mathrm{Hz}]$')
 ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
 
-fig.savefig(
-    './plots/spinbath_decoherence_b_variation.pdf',
-    format='pdf',
-)
+from matplotlib.lines import Line2D
+ax.legend([Line2D([0], [0], color='k', linestyle='-'),
+           Line2D([0], [0], color='k', linestyle='--'),
+           Line2D([0], [0], color='k', linestyle=':'),
+           Line2D([0], [0], color='tab:blue'),
+           Line2D([0], [0], color='tab:orange')],
+          [r'std $=4\,\mathrm{GHz}$', r'std $=0$', r'$A_n^{\mathrm{eff}}=\langle A_n^{\mathrm{eff}}\rangle$', 'Ramsey', 'Hahn echo'],
+          loc='center left', bbox_to_anchor=(1.02, 0.5), frameon=False, handlelength=2.5)
+
+fig.savefig('./plots/spinbath_decoherence_b_variation.pdf', format='pdf', bbox_inches='tight')
 plt.show()
 # %%
 '''

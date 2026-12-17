@@ -10,6 +10,7 @@ import numpy as np
 import scipy as sp
 from scipy.optimize import linear_sum_assignment
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D 
 from tqdm import tqdm
 from asq import Hamiltonian, track_eigenstates, spin_expectation, charge_expectation #importing the needed functions from asq.py
 ev = sp.constants.electron_volt #Electron volt
@@ -135,8 +136,8 @@ ax.set_yticks([0])
 ax.set_xlim(-np.pi/10, np.pi/10)
 #adding vertical lines at fermi points
 #adding dots at fermi points
-ax.axvline(-0.1482, color='k', alpha=0.5, linestyle='--')
-ax.axvline(-0.243, color='k', alpha=0.5, linestyle='--')
+ax.axvline(-0.1482, color='k', alpha=0.5, linestyle=':')
+ax.axvline(-0.243, color='k', alpha=0.5, linestyle=':')
 ax.yaxis.set_label_coords(-0.075, 0.5)
 ax.set_xticks([-np.pi/10, 0, np.pi/10], labels=[r'$-\pi/10$', r'$0$', r'$\pi/10$'])
 plt.savefig('./plots/dispersion_relation.pdf', format='pdf')
@@ -150,10 +151,19 @@ ax.set_ylabel(r'$S_z$')
 ax.set_yticks([-1, 0, 1], labels=[r'$-\hbar/2$', r'$0$', r'$\hbar/2$'])
 ax.set_xlim(-np.pi/10, np.pi/10)
 ax.yaxis.set_label_coords(-0.075, 0.5)
-ax.axvline(-0.1482, color='k', alpha=0.5, linestyle='--')
-ax.axvline(-0.243, color='k', alpha=0.5, linestyle='--')
+ax.axvline(-0.1482, color='k', alpha=0.5, linestyle=':')
+ax.axvline(-0.243, color='k', alpha=0.5, linestyle=':')
 ax.set_xticks([-np.pi/10, 0, np.pi/10], labels=[r'$-\pi/10$', r'$0$', r'$\pi/10$'])
 plt.savefig('./plots/dispersion_spin_expectation_values.pdf', format='pdf')
+plt.show()
+
+#Legend to go with the ones above
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color=colors[c]) for c in range(4)]
+handles += [Line2D([0], [0], color='k'), Line2D([0], [0], color='k', linestyle='--')]
+labels = ['band 1', 'band 2', 'band 3', 'band 4', r"$\alpha'\neq 0$", r"$\alpha'=0$"]
+fig.legend(handles, labels, loc='center', ncol=6, frameon=False, handlelength=1.5, columnspacing=1.2)
+plt.savefig('./plots/dispersion_legend.pdf', format='pdf', bbox_inches='tight')
 plt.show()
 #%%
 '''
@@ -386,13 +396,22 @@ for i in range(len(abs_charges_pure)-2):
 for i in range(len(abs_charges_impure)-2):
     ax.plot(phi_values, abs_charges_impure[i], linestyle='-', color=colors[i])
 ax.set_xlabel(r'$\phi$')
-ax.set_ylabel(r'$Q$')
+ax.set_ylabel(r'$Q\,[e]$')
 ax.set_yticks([-0.4, 0, 0.4], labels=[r'$-0.4$', r'$0$', r'$0.4$'])
 ax.set_xticks([-np.pi, -np.pi/2, 0, np.pi/2, np.pi], labels=[r'$-\pi$', r'$-\pi/2$', r'$0$', r'$\pi/2$', r'$\pi$'])
 ax.set_xlim(-np.pi, np.pi)
 #set coordinate of y label
 ax.yaxis.set_label_coords(-0.075, 0.5)
 plt.savefig("./plots/ABS_charges_phi_variation.pdf", format='pdf')
+plt.show()
+
+#Legend
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color=colors[c]) for c in range(6)]
+handles += [Line2D([0], [0], color='k'), Line2D([0], [0], color='k', linestyle='--')]
+labels = [r'$E_1$', r'$E_2$', r'$E_3$', r'$E_4$', r'$E_5$', r'$E_6$', r'$r=0.06$', r'$r=0$']
+fig.legend(handles, labels, loc='center', ncol=8, frameon=False, handlelength=1.5, columnspacing=0.8)
+plt.savefig('./plots/ABS_phi_legend.pdf', format='pdf', bbox_inches='tight')
 plt.show()
 
 #%%
@@ -677,6 +696,20 @@ ax.yaxis.set_label_coords(-0.075, 0.5)
 plt.savefig("./plots/ABS_charge_mu_variation.pdf", format='pdf')
 plt.show()
 #%%
+#Legend
+from matplotlib.legend_handler import HandlerTuple
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [(Line2D([0], [0], color=colors[0]), Line2D([0], [0], color=colors[1])),
+           (Line2D([0], [0], color=colors[2]), Line2D([0], [0], color=colors[3])),
+           (Line2D([0], [0], color=colors[4]), Line2D([0], [0], color=colors[5])),
+           Line2D([0], [0], color='k'), Line2D([0], [0], color='k', linestyle='--')]
+labels = [r'$E_1, E_2$', r'$E_3, E_4$', r'$E_5, E_6$', r'$r=0.06$', r'$r=0$']
+fig.legend(handles, labels, loc='center', ncol=5, frameon=False, handlelength=3, columnspacing=1.5,
+           handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)})
+plt.savefig('./plots/ABS_mu_legend.pdf', format='pdf', bbox_inches='tight')
+plt.show()
+
+#%%
 '''
 Reproducing fig 4. of the paper varying B_z.
 '''
@@ -690,6 +723,7 @@ M = 1000                #Number of sites for left and right
 L = 200                 #Number of sites for the link
 N = 2*M + L             #Total number of sites
 Delta = 2e-3*t          #Pairing strength
+phi = 0.0
 
 B_values = np.linspace(-Delta/10, Delta/10, 100) #Bz values to sweep
 
@@ -891,7 +925,7 @@ for i in range(len(abs_charges_pure)-6):
 for i in range(len(abs_charges_impure)-6):
     ax.plot(B_values, abs_charges_impure[i], linestyle='-', color=colors[i])
 ax.set_xlabel(r'$B_z$')
-ax.set_ylabel(r'$Q$')
+ax.set_ylabel(r'$Q\,[e]$')
 ax.set_ylim(-0.5, 0.5)
 ax.set_xlim(-Delta/10, Delta/10)
 ax.set_xticks([-Delta/10, 0, Delta/10], labels=[r'$-\Delta/10$', r'$0$', r'$\Delta/10$'])
@@ -899,5 +933,18 @@ ax.grid()
 ax.set_yticks([-0.4, 0, 0.4], labels=[r'$-0.4$', r'$0$', r'$0.4$'])
 ax.yaxis.set_label_coords(-0.075, 0.5)
 plt.savefig("./plots/ABS_charge_Bz_variation.pdf", format='pdf')
+plt.show()
+
+#legend
+N = 10  # number of levels plotted in (a)
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [(Line2D([0], [0], color=colors[0]), Line2D([0], [0], color=colors[1])),
+           (Line2D([0], [0], color=colors[2]), Line2D([0], [0], color=colors[3])),
+           tuple(Line2D([0], [0], color=colors[c]) for c in range(4, N)),
+           Line2D([0], [0], color='k'), Line2D([0], [0], color='k', linestyle='--')]
+labels = [r'$E_1, E_2$', r'$E_3, E_4$', r'$E_{n\geq 5}$', r'$r=0.06$', r'$r=0$']
+fig.legend(handles, labels, loc='center', ncol=5, frameon=False, handlelength=3, columnspacing=1.5,
+           handler_map={tuple: HandlerTuple(ndivide=None, pad=0.3)})
+plt.savefig('./plots/ABS_Bz_legend.pdf', format='pdf', bbox_inches='tight')
 plt.show()
 # %%

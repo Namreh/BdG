@@ -194,9 +194,9 @@ if __name__ == "__main__":
     
     fig, axs = plt.subplots(3, 1, figsize=(5.8, 2.9), sharex=True)
     fig.subplots_adjust(left=0.5 / 5.8, right=1 - 0.2 / 5.8, top=1 - 0.08 / 2.9, bottom=0.42 / 2.9)
-    axs[0].plot(phi_vals, qubit_frequencies, color='tab:blue', linestyle='-')
-    axs[0].plot(phi_vals, qubit_frequencies_17mT, color='tab:orange', linestyle='dotted')
-    axs[0].plot(phi_vals, qubit_frequencies_0mT, color='tab:green', linestyle='--')
+    axs[0].plot(phi_vals, qubit_frequencies, color='tab:blue', linestyle='-', label=r'$B_z=70\,\mathrm{mT}$')
+    axs[0].plot(phi_vals, qubit_frequencies_17mT, color='tab:orange', linestyle='dotted', label=r'$B_z=17\,\mathrm{mT}$')
+    axs[0].plot(phi_vals, qubit_frequencies_0mT, color='tab:green', linestyle='--', label=r'$B_z=0$')
     axs[1].plot(phi_vals, spin_differences, color='tab:blue', linestyle='-')
     axs[1].plot(phi_vals, spin_differences_0mT, color='tab:green', linestyle='--')
     axs[1].plot(phi_vals, spin_differences_17mT, color='tab:orange', linestyle='dotted')
@@ -205,14 +205,15 @@ if __name__ == "__main__":
     axs[2].plot(phi_vals, charge_differences_0mT, color='tab:green', linestyle='--')
     axs[0].set_ylabel(r'$f_{01} \; [GHz]$')
     axs[0].grid()
-    axs[1].set_ylabel(r'$\delta S_z$')
+    axs[1].set_ylabel(r'$\Delta S_z\, [\hbar/2]$')
     axs[1].grid()
-    axs[2].set_ylabel(r'$\delta q$')
+    axs[2].set_ylabel(r'$\Delta Q \,[e]$')
     axs[2].grid()
     axs[0].set_ylim([0, 13])
     axs[1].set_ylim([1.2, 1.35])
     axs[2].set_ylim([0, 0.03])
-    plt.xlabel(r'$\Phi$')
+    axs[0].legend(loc='center', ncol=3, frameon=False, handlelength=2.5, columnspacing=1.5)
+    plt.xlabel(r'$\phi$')
     plt.xticks([-np.pi, 0, np.pi], [r'$-\pi$', r'$0$', r'$\pi$'])
     plt.xlim([-np.pi, np.pi])
     plt.grid()
@@ -231,5 +232,5 @@ if __name__ == "__main__":
     #print qubit frequency at the point closest to phi = pi/2 for Bz = 17mT
     print(f"Qubit frequency at phi = pi/2 for Bz = 17mT: {qubit_frequencies_17mT[np.argmin(np.abs(phi_vals - np.pi/2))]} GHz")
 
-
+    #create a legend as well
 # %%

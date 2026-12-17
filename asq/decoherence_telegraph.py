@@ -1149,3 +1149,52 @@ ax.set_ylim(0, 0.4)
 fig.savefig('./plots/decoherence_spin_phi_realistic_Bz_variation.pdf', format='pdf')
 plt.show()
 # %%
+#Legend for decoherence plots
+from matplotlib.lines import Line2D
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
+           Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
+           Line2D([0], [0], color='tab:blue', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', markerfacecolor='none', linestyle='--')]
+labels = ['Ramsey', 'Echo', r'Scaled $\delta S_z$ (a), $\delta Q$ (b)', r'$r=0.06$', r'$r=0$']
+fig.legend(handles, labels, loc='center', ncol=5, frameon=False, handlelength=2.5, columnspacing=1.0)
+plt.savefig('./plots/decoherence_legend.pdf', format='pdf', bbox_inches='tight', pad_inches=0.01)
+plt.show()
+# %%
+#Legend for decoherence plots
+from matplotlib.lines import Line2D
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
+           Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
+           Line2D([0], [0], color='tab:blue', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', markerfacecolor='none', linestyle='--')]
+labels = ['Ramsey', 'Hahn echo', r'scaled $\delta S_z$', r'$r=0.06$', r'$r=0$']
+fig.legend(handles, labels, loc='center', ncol=5, frameon=False, handlelength=2.5, columnspacing=1.0)
+plt.savefig('./plots/decoherence_legend_dmu.pdf', format='pdf', bbox_inches='tight', pad_inches=0.01)
+plt.show()
+# %%
+#Legend for decoherence plots
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
+           Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
+           Line2D([0], [0], color='tab:blue', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', linestyle='-'),
+           Line2D([0], [0], color='k', marker='o', markerfacecolor='none', linestyle='--')]
+labels = ['Ramsey', 'Echo', r'scaled $\delta S_z$ (a), $\delta Q$ (b)', r'$B_z=70\,\mathrm{mT}$', r'$B_z=0$']
+fig.legend(handles, labels, loc='center', ncol=5, frameon=False, handlelength=2.5, columnspacing=1.2)
+plt.savefig('./plots/decoherence_realistic_legend.pdf', format='pdf', bbox_inches='tight', pad_inches=0.01)
+plt.show()
+# %%
+#Legend for decoherence plots for spin bath 
+fig = plt.figure(figsize=(5.9, 0.25))
+handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
+           Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
+           Line2D([0], [0], color='k', marker='o', linestyle='none'),
+           Line2D([0], [0], color='k', marker='o', markerfacecolor='none', linestyle='none')]
+labels = ['Ramsey', 'Echo', 'long-range coupling', 'local coupling']
+fig.legend(handles, labels, loc='center', ncol=4, frameon=False, handlelength=1.5, columnspacing=2)
+plt.savefig('./plots/spinbath_legend.pdf', format='pdf', bbox_inches='tight', pad_inches=0.01)
+plt.show()
+# %%

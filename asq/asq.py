@@ -271,6 +271,7 @@ class TelegraphNoise:
         '''
         Function that returns the noise strength at time t.
         '''
+        print(max(self.A*np.dot(self.states, self.d)))
         return self.A * np.dot(self.states, self.d)
 
 class SpinBathOperators:
