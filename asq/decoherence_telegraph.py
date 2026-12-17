@@ -14,6 +14,8 @@ plt.style.use('../style.mplstyle')
 from tqdm import tqdm
 from asq import Hamiltonian, TelegraphNoise, tauz, sigmaz, spin_expectation, charge_expectation
 from scipy.optimize import curve_fit
+from matplotlib.lines import Line2D
+from experiment_match import realistic_parameters
 #Defining needed matrices and constants
 etaz = np.array([[1, 0], [0, -1]]) #Pauli matrix in qubit basis space
 hbar = sp.constants.hbar #Planck's constant reduced
@@ -799,8 +801,6 @@ HERE GOING TO REALISTIC PARAMETERS:
 
 Varying Bz and calculating T2 for realistic parameters.
 '''
-from experiment_match import realistic_parameters
-
 #realistic parameters
 L = realistic_parameters['L']
 M = realistic_parameters['M']
@@ -1150,7 +1150,6 @@ fig.savefig('./plots/decoherence_spin_phi_realistic_Bz_variation.pdf', format='p
 plt.show()
 # %%
 #Legend for decoherence plots
-from matplotlib.lines import Line2D
 fig = plt.figure(figsize=(5.9, 0.25))
 handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
            Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),
@@ -1163,7 +1162,6 @@ plt.savefig('./plots/decoherence_legend.pdf', format='pdf', bbox_inches='tight',
 plt.show()
 # %%
 #Legend for decoherence plots
-from matplotlib.lines import Line2D
 fig = plt.figure(figsize=(5.9, 0.25))
 handles = [Line2D([0], [0], color='tab:blue', marker='o', linestyle='none'),
            Line2D([0], [0], color='tab:orange', marker='s', linestyle='none'),

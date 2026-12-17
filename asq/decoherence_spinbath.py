@@ -11,6 +11,12 @@ plt.style.use('../style.mplstyle')
 from tqdm import tqdm
 from asq import LongRangeSpinBathSystem, Hamiltonian, SpinBathSystem, SpinBathOperators, sigmaz, tauz
 from scipy.optimize import curve_fit
+from scipy.constants import electron_volt as eV
+from scipy.constants import h
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.legend_handler import HandlerTuple
+from experiment_match import realistic_parameters
 
 #Defining helper functions
 
@@ -115,8 +121,6 @@ Testing spin bath implementation
 '''
 
 #DEFINING THE REALISTIC PARAMETERS
-from experiment_match import realistic_parameters
-
 t = realistic_parameters['t']
 Delta = realistic_parameters['Delta']      
 mu = realistic_parameters['mu']
@@ -157,10 +161,10 @@ print(f"Qubit energy splitting: {(E1-E0)/2:.3e} Hz")
 
 mean_An = 4e9 #4 GHz
 var_An = 4e9 #4 GHz
-mean_bn = 6e7 #4 GHz
-var_bn = 0.5*mean_bn #4 GHz
-mean_omegan = 0.6e3 #1 GHz
-var_omegan = 0.1e3 #1 GHz
+mean_bn = 6e7 #60 MHz
+var_bn = 0.5*mean_bn #30 MHz
+mean_omegan = 0.6e3 #600 Hz
+var_omegan = 0.1e3 #100 Hz
 
 #create operators for the spin bath, saves computation
 operators = SpinBathOperators(N_I=7)
@@ -236,7 +240,7 @@ for Bz in tqdm(Bz_values):
     T2R_values_Bz_long.append(T2R)
     T2E_values_Bz_long.append(T2E)
 
-Bz = Bz70mT #This is 17mT in the paper.
+Bz = Bz70mT #70 mT
 phi_values = np.linspace(-np.pi, np.pi, 21)
 
 T2R_values_phi_short = []
@@ -344,8 +348,6 @@ plt.show()
 Reproducing figure 12 from the paper. Here we vary the chemical potential.
 ---------------------------------------------------------------------------
 '''
-from scipy.constants import electron_volt as eV
-from scipy.constants import h
 t_conversion = (eV/h)/(50e12) #50 meV in Joules
 min_mu = -1e-3*t_conversion
 max_mu = 4.5e-3*t_conversion
@@ -502,9 +504,6 @@ for ax, label in zip(axs, [r'$(a)$', r'$(b)$']):
     )
 
 #adding a descriptive legend
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
-from matplotlib.legend_handler import HandlerTuple
 axs[0].legend([(Line2D([0], [0], color=colors[0]), Line2D([0], [0], color=colors[1])),
                tuple(Line2D([0], [0], color=colors[c]) for c in range(2, 6)),
                Line2D([0], [0], color='tab:pink', linestyle='--')],
@@ -524,7 +523,6 @@ fig.savefig(
     './plots/spinbath_spectrum_and_decoherence_mu_variation.pdf',
     format='pdf',
 )
-fig.savefig('./plots/spinbath_spectrum_and_decoherence_mu_variation.pdf', format='pdf')
 plt.show()
 
 # %%
@@ -532,7 +530,7 @@ plt.show()
 Calculating a measure of commutativity between bath evolution and qubit coupling.
 '''
 R_vals = []
-bn_vals = [4*10**6, 4*10**7, 4*10**8, 4*10**9, 4*10**10] #varying bn from 1 MHz to 10 GHz
+bn_vals = [4*10**6, 4*10**7, 4*10**8, 4*10**9, 4*10**10] #varying bn from 4 MHz to 40 GHz
 for bn in tqdm(bn_vals):
     mu = realistic_parameters['mu']
     phi = -np.pi/2
@@ -561,10 +559,10 @@ for bn in tqdm(bn_vals):
     #Parameters for the spin bath
     mean_An = 4e9 #4 GHz
     var_An = (4e9) #4 GHz
-    mean_bn = bn #4 GHz
-    var_bn = 0.5*bn #2 GHz
-    omegan = 0.6e6 #1 GHz
-    var_omegan = 0.25*omegan #1 GHz
+    mean_bn = bn #value from bn_vals
+    var_bn = 0.5*bn #standard deviation is half the mean coupling
+    omegan = 0.6e6 #600 kHz
+    var_omegan = 0.25*omegan #150 kHz
 
     system = SpinBathSystem(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=omegan, var_omegan=var_omegan, operators=operators)
 
@@ -608,11 +606,9 @@ Analysis of b_mn dependence of T2. We create a log plot of T2 vs avg b_mn.
 '''
 T2E_values_b = []
 T2R_values_b = []
-b_values = np.logspace(1, 12, 25) #varying bn from 1 MHz to 10 GHz
+b_values = np.logspace(1, 12, 25) #varying bn from 10 Hz to 1 THz
 
 #reseting parameters
-from experiment_match import realistic_parameters
-
 t = realistic_parameters['t']
 Delta = realistic_parameters['Delta']      
 mu = realistic_parameters['mu']
@@ -631,8 +627,8 @@ mu_prime = realistic_parameters['mu_prime']         #Interband chemical potentia
 
 mean_An = 4e9 #4 GHz
 var_An = 4e9 #4 GHz
-mean_omegan = 0.6e3 #1 GHz
-var_omegan = 0.1e3 #1 GHz
+mean_omegan = 0.6e3 #600 Hz
+var_omegan = 0.1e3 #100 Hz
 operators = SpinBathOperators(N_I=7)
 
 for mean_bn in tqdm(b_values):
@@ -655,7 +651,7 @@ for mean_bn in tqdm(b_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    var_bn = 0.5*mean_bn #4 GHz
+    var_bn = 0.5*mean_bn #standard deviation is half the mean coupling
 
     T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
     
@@ -664,9 +660,9 @@ for mean_bn in tqdm(b_values):
 
 #Doing exactly the same only for An the same for all nuclei
 mean_An = 4e9 #4 GHz
-var_An = 0 #4 GHz
-mean_omegan = 0.6e3 #1 GHz
-var_omegan = 0.1e3 #1 GHz
+var_An = 0 #zero spread
+mean_omegan = 0.6e3 #600 Hz
+var_omegan = 0.1e3 #100 Hz
 operators = SpinBathOperators(N_I=7)
 
 T2R_values_b_const = []
@@ -692,7 +688,7 @@ for mean_bn in tqdm(b_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    var_bn = 0.5*mean_bn #4 GHz
+    var_bn = 0.5*mean_bn #standard deviation is half the mean coupling
 
     T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators)
     
@@ -702,9 +698,9 @@ for mean_bn in tqdm(b_values):
 
 #Doing exactly the same only with effective An = mean effective An
 mean_An = 4e9 #4 GHz
-var_An = 0 #4 GHz
-mean_omegan = 0.6e3 #1 GHz
-var_omegan = 0.1e3 #1 GHz
+var_An = 0 #zero spread
+mean_omegan = 0.6e3 #600 Hz
+var_omegan = 0.1e3 #100 Hz
 operators = SpinBathOperators(N_I=7)
 
 T2R_values_b_mean_eff = []
@@ -730,7 +726,7 @@ for mean_bn in tqdm(b_values):
     E0 = eigenvalues[0]*50e12 #Hz
     E1 = eigenvalues[1]*50e12 #Hz
 
-    var_bn = 0.5*mean_bn #4 GHz
+    var_bn = 0.5*mean_bn #standard deviation is half the mean coupling
 
     T2R, T2E = simulate_spinbath_decoherence(N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L, mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn, mean_omegan=mean_omegan, var_omegan=var_omegan, operators=operators, mean_coupling=True)
     
@@ -767,7 +763,6 @@ ax.set_xlim(b_values[0], b_values[-1])
 ax.set_xlabel(r'$\langle b_{mn} \rangle \; [\mathrm{Hz}]$')
 ax.set_ylabel(r'$1/T_2\;[\mathrm{ns}^{-1}]$')
 
-from matplotlib.lines import Line2D
 ax.legend([Line2D([0], [0], color='k', linestyle='-'),
            Line2D([0], [0], color='k', linestyle='--'),
            Line2D([0], [0], color='k', linestyle=':'),
@@ -778,85 +773,3 @@ ax.legend([Line2D([0], [0], color='k', linestyle='-'),
 
 fig.savefig('./plots/spinbath_decoherence_b_variation.pdf', format='pdf', bbox_inches='tight')
 plt.show()
-# %%
-'''
-Analysis of the development of the nuclear bath for three different values of the average b_mn.
-'''
-
-bns = [4e3, 4e7, 4e9] #three different values of b_mn to analyze
-
-fields = []
-Iz_projections = []
-
-comparison_seed = 42
-
-for mean_bn in tqdm(bns):
-    H = Hamiltonian(t, alpha, mu, mu_prime, alpha_prime, Bz, r, M, L, phi, Delta) #Defining the TB Hamiltonian
-
-    eigenvalues, eigenstates = H.diagonalize(k=6, tol=1e-15, maxiter=100000)
-
-    #Sort eigenvalues and states
-    sort = np.argsort(eigenvalues)
-    eigenvalues = eigenvalues[sort]
-    eigenstates = eigenstates[:, sort]
-
-    #Keep only positive
-    keep = np.where(eigenvalues > 0)[0]
-    eigenvalues = eigenvalues[keep]
-    eigenstates = eigenstates[:, keep]
-
-    q0 = eigenstates[:, 0]
-    q1 = eigenstates[:, 1]
-    E0 = eigenvalues[0]*50e12 #Hz
-    E1 = eigenvalues[1]*50e12 #Hz
-
-    var_bn = 0.5*mean_bn #4 GHz
-
-    #intialize spin bath system
-    system = SpinBathSystem(
-        N_I=7, q0=q0, q1=q1, E0=E0, E1=E1, M=M, L=L,
-        mean_An=mean_An, var_An=var_An, mean_bn=mean_bn, var_bn=var_bn,
-        mean_omegan=mean_omegan, var_omegan=var_omegan,
-        operators=operators, rng=np.random.default_rng(comparison_seed)
-    )
-
-    #evolve the system and record the coupling with the qubit over time
-    tau_values = np.linspace(0, 2e-3, 10000) #time values to evolve the system over
-    initial_state = system.state.copy()
-    iz_projections = np.empty((len(tau_values), system.N_I))
-    effective_field = np.empty((len(tau_values), system.N_I), dtype=complex)
-
-    for i, tau in enumerate(tau_values):
-        system.state = initial_state.copy()
-        system.evolve_state(tau)
-        iz_projections[i] = system.get_iz_projections()
-        effective_field[i] = system.get_effective_field()
-
-    total_effective_field = 0.5 * np.sum(effective_field, axis=1)
-    Iz_projections.append(iz_projections)
-
-    fields.append(total_effective_field)
-#%%
-#plot the resulting field over time for the three instances
-plt.figure(figsize=(4,3))
-for i, mean_bn in enumerate(bns):
-    plt.plot(tau_values*1e9, np.real(fields[i]), label=f'$b_{{mn}} = {mean_bn:.0e}$ Hz')
-plt.xlabel(r'$\tau \; [\mathrm{ns}]$')
-plt.ylabel(r'$\sum_n A_n \cdot I^z_n$ [Hz]')
-plt.legend()
-plt.show()
-
-#plot the trajectories of Iz projections for the three instances.
-#Same color within one instance.
-plt.figure(figsize=(4,3))
-for i, mean_bn in enumerate(bns):
-    for n in range(7):
-        plt.plot(tau_values*1e6, Iz_projections[i][:, n], label=f'$b_{{mn}} = {mean_bn:.0e}$ Hz, $n={n}$', color=f'C{i}', alpha=0.5)
-plt.xlabel(r'$\tau \; [\mu s]$')
-plt.ylabel(r'$\langle I_{z,n} \rangle$')
-plt.show()
-# %%
-'''
-Correlation of the nuclear bath
-
-'''

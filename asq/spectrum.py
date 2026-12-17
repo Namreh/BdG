@@ -10,7 +10,8 @@ import numpy as np
 import scipy as sp
 from scipy.optimize import linear_sum_assignment
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D 
+from matplotlib.lines import Line2D
+from matplotlib.legend_handler import HandlerTuple
 from tqdm import tqdm
 from asq import Hamiltonian, track_eigenstates, spin_expectation, charge_expectation #importing the needed functions from asq.py
 ev = sp.constants.electron_volt #Electron volt
@@ -697,7 +698,6 @@ plt.savefig("./plots/ABS_charge_mu_variation.pdf", format='pdf')
 plt.show()
 #%%
 #Legend
-from matplotlib.legend_handler import HandlerTuple
 fig = plt.figure(figsize=(5.9, 0.25))
 handles = [(Line2D([0], [0], color=colors[0]), Line2D([0], [0], color=colors[1])),
            (Line2D([0], [0], color=colors[2]), Line2D([0], [0], color=colors[3])),
